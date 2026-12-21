@@ -144,7 +144,13 @@ html:is([lang="ar"], [lang="ur"], [lang="hi"], [lang="bn"])
     dd,
     th,
     td
-  ):not([translate="no"]) {
+  ):not(
+    [translate="no"],
+    [translate="no"]:not(html) *,
+    .rf-root *,
+    .md-body *,
+    .editor-mirror *
+  ) {
   font-family: "Loadout Script", system-ui, sans-serif;
   letter-spacing: normal;
   line-height: 1.6;
@@ -164,4 +170,51 @@ html[dir="rtl"] :where([role="slider"]) {
 }
 html[lang="ur"] :where(p, li, button, label) {
   line-height: 1.8;
+}
+
+html[dir="rtl"]
+  :is(.doc-sheet, .rf-root, .md-body, .editor-mirror, #print-portal) {
+  direction: ltr;
+  text-align: start;
+}
+html:not([lang="en"]) header:has(.ld-lang) nav a {
+  line-height: 1.2;
+}
+html:not([lang="en"]) header:has(.ld-lang) :is(a, button):not([aria-label]) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+}
+@media (max-width: 1050px) {
+  header:has(.ld-lang) > div.flex {
+    column-gap: 10px;
+  }
+  header:has(.ld-lang) nav a {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 390px) {
+  header:has(.ld-lang) > div.flex {
+    column-gap: 5px;
+    padding-inline: 9px;
+  }
+  header:has(.ld-lang) .ld-lang {
+    padding-inline: 2px;
+    min-width: 28px;
+  }
+}
+
+.ld-missing {
+  display: flex;
+  justify-content: center;
+  margin-block: 12px;
+}
+.ld-missing .ld-lang {
+  border: 1px solid currentColor;
+  min-width: 84px;
+  height: 44px;
+}
+.ld-missing .ld-lang span {
+  display: inline;
 }

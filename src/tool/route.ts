@@ -1,4 +1,5 @@
-import { clamp } from "./media";
+import { clamp, ToolError } from "./media";
+import type { RouteText } from "./presentation";
 
 export type GeoPoint = { lat: number; lon: number; ele?: number };
 const rad = Math.PI / 180;
@@ -28,7 +29,7 @@ function coord(lon: unknown, lat: unknown, ele: unknown): GeoPoint {
 
 function position(value: unknown): GeoPoint {
   if (!Array.isArray(value) || value.length < 2 || !value.every(Number.isFinite))
-    throw Error("This track contains invalid coordinates.");
+    throw new ToolError("This track contains invalid coordinates.");
   return { lon: value[0], lat: value[1], ele: value[2] };
 }
 
@@ -37,7 +38,7 @@ export function parseSegments(input: string): GeoPoint[][] {
   const lines: GeoPoint[][] = [];
   if (text.startsWith("{")) {
     function read(obj: unknown, depth = 0) {
-      if (depth > 32) throw Error("Invalid GeoJSON. Check your file and try again.");
+      if (depth > 32) throw new ToolError("Invalid GeoJSON. Check your file and try again.");
       if (!obj || typeof obj !== "object") return;
       const g = obj as Record<string, unknown>;
       if (g.type === "FeatureCollection" && Array.isArray(g.features)) {
@@ -59,17 +60,17 @@ export function parseSegments(input: string): GeoPoint[][] {
       }
       if (g.type === "LineString") {
         if (!Array.isArray(g.coordinates) || g.coordinates.length > 250000)
-          throw Error("Choose a track with 2 to 250,000 points.");
+          throw new ToolError("Choose a track with 2 to 250,000 points.");
         lines.push(g.coordinates.map(position));
       }
     }
     read(JSON.parse(text));
   } else {
     if (!text.startsWith("<") || /<!DOCTYPE|<!ENTITY/i.test(text))
-      throw Error("Choose a GPX, KML or GeoJSON line file.");
+      throw new ToolError("Choose a GPX, KML or GeoJSON line file.");
     const doc = new DOMParser().parseFromString(text, "application/xml");
     if (doc.getElementsByTagName("parsererror").length)
-      throw Error("Could not read this XML file.");
+      throw new ToolError("Could not read this XML file.");
     for (const line of doc.getElementsByTagNameNS("*", "LineString")) {
       const csv =
         line.getElementsByTagNameNS("*", "coordinates")[0]?.textContent || "";
@@ -101,7 +102,7 @@ export function parseSegments(input: string): GeoPoint[][] {
   }
   const segments = lines.filter((s) => s.length >= 2);
   if (!segments.length)
-    throw Error(
+    throw new ToolError(
       "No route was found. Use a GPX track or route, KML LineString or GeoJSON LineString.",
     );
   // Preserve source order so the user can identify a segment in the original file.
@@ -120,7 +121,7 @@ export function parseRoute(input: string): GeoPoint[] {
 
 export function project(points: GeoPoint[]) {
   if (points.length < 2 || points.length > 250000)
-    throw Error("Choose a track with 2 to 250,000 points.");
+    throw new ToolError("Choose a track with 2 to 250,000 points.");
   if (
     points.some(
       (p) =>
@@ -131,7 +132,7 @@ export function project(points: GeoPoint[]) {
         Math.abs(p.lon) > 180,
     )
   )
-    throw Error("This track contains invalid coordinates.");
+    throw new ToolError("This track contains invalid coordinates.");
   const first = points[0];
   let x = 0,
     total = 0,
@@ -165,7 +166,7 @@ export function project(points: GeoPoint[]) {
     if (i % step === 0 || i === points.length - 1)
       line.push({ x, y, d: total, z: p.ele });
   }
-  if (total < 0.1) throw Error("This route has no measurable distance.");
+  if (total < 0.1) throw new ToolError("This route has no measurable distance.");
   return {
     line,
     total,
@@ -261,10 +262,6 @@ export type Settings = {
   profile: boolean;
   activity: string;
 };
-export const dist = (m: number, u: Settings["unit"]) =>
-  (m / (u === "mi" ? 1609.344 : 1000)).toFixed(2);
-export const gain = (m: number, u: Settings["unit"]) =>
-  Math.round(m * (u === "mi" ? 3.28084 : 1)) + (u === "mi" ? " ft" : " m");
 
 export function render(
   c: CanvasRenderingContext2D,
@@ -273,6 +270,7 @@ export function render(
   path: Path,
   progress: number,
   s: Settings,
+  text: RouteText,
 ) {
   const [bg, accent, ink, muted] = palettes[s.theme];
   const scale = Math.min(w, h);
@@ -361,16 +359,21 @@ export function render(
     mono = false,
   ) {
     c.fillStyle = color;
-    c.textAlign = right ? "right" : "left";
+    c.direction = text.rtl ? "rtl" : "ltr";
+    c.textAlign = right !== text.rtl ? "right" : "left";
     c.font =
       "bold " +
       size * scale +
-      "px " +
+      'px "Loadout Script", ' +
       (mono ? "monospace" : "Arial,sans-serif");
-    c.fillText(t, xx, yy, w * limit);
+    // Mirror the captions only. The track must keep its geographic orientation.
+    c.fillText(t, text.rtl ? w - xx : xx, yy, w * limit);
   }
+  // Preserve joining scripts, combining marks and emoji in custom activities.
+  if (/^[\p{Script=Latin} ]+$/u.test(s.activity))
+    c.letterSpacing = scale * 0.008 + "px";
   label(
-    Array.from(s.activity.toUpperCase()).join(" "),
+    s.activity,
     x0,
     h * 0.068,
     0.017,
@@ -379,9 +382,10 @@ export function render(
     0.55,
     true,
   );
+  c.letterSpacing = "0px";
   label(s.title, x0, h * 0.146, tall ? 0.044 : 0.058, ink);
   label(
-    dist(at, s.unit) + " " + s.unit,
+    text.distance(at),
     w - x0,
     h * 0.106,
     tall ? 0.042 : 0.062,
@@ -390,7 +394,7 @@ export function render(
     0.33,
   );
   label(
-    Math.round(progress * 100) + "% COMPLETE",
+    text.completion[Math.round(clamp(progress) * 100)],
     w - x0,
     h * 0.15,
     0.017,
@@ -430,7 +434,7 @@ export function render(
     );
   }
   label(
-    "TOTAL  " + dist(path.total, s.unit) + " " + s.unit,
+    text.total,
     x0,
     h * 0.964,
     0.019,
@@ -441,7 +445,7 @@ export function render(
   );
   if (path.elevation)
     label(
-      "ASCENT  +" + gain(path.climb, s.unit),
+      text.ascent,
       w - x0,
       h * 0.964,
       0.019,

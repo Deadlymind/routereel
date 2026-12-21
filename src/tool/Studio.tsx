@@ -1,4 +1,6 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { t } from "@/i18n";
+import { useLocale } from "@/use-locale";
 import {
   Camera,
   Clapperboard,
@@ -7,7 +9,7 @@ import {
   Square,
   Download,
 } from "lucide-react";
-import { clamp, download, timecode, message } from "./media";
+import { clamp, download, message, playbackText, ToolError } from "./media";
 
 export type Ctx = CanvasRenderingContext2D;
 export type Draw = (
@@ -46,7 +48,7 @@ export function Slider({
   min = 0,
   max = 100,
   step = 1,
-  unit = "",
+  display,
   onChange,
 }: {
   label: string;
@@ -54,20 +56,20 @@ export function Slider({
   min?: number;
   max?: number;
   step?: number;
-  unit?: string;
+  display: string;
   onChange: (value: number) => void;
 }) {
   return (
     <label className="cut-slider">
       <span>
         {label}{" "}
-        <output>
-          {value}
-          {unit}
-        </output>
+        <output translate="no">{display}</output>
       </span>
       <input
         type="range"
+        translate="no"
+        aria-label={t(label)}
+        aria-valuetext={display}
         value={value}
         min={min}
         max={max}
@@ -146,7 +148,10 @@ export function Studio({
   overlay,
   drag,
 }: Props) {
+  const lang = useLocale();
+  const { timecode, percent } = useMemo(() => playbackText(lang), [lang]);
   const ref = useRef<HTMLCanvasElement>(null);
+  const recordingDraw = useRef<Draw | null>(null);
   const stop = useRef<((abort?: boolean) => void) | null>(null);
   const [mode, setMode] = useState<"ready" | "playing" | "exporting">("ready");
   const [time, setTime] = useState(0);
@@ -158,16 +163,35 @@ export function Studio({
   const w = x > y ? (size * 16) / 9 : size;
   const h = x > y ? size : Math.round((size * y) / x / 2) * 2;
   const displayTime = clamp(time, 0, duration);
+  const playAction = exporting
+    ? t("Cancel export")
+    : mode === "ready"
+      ? t("Play")
+      : t("Pause");
 
   useEffect(() => {
     const c = ref.current!.getContext("2d")!;
-    c.save();
-    try {
-      draw(c, w, h, displayTime, mode !== "ready");
-    } finally {
-      c.restore();
+    const paint = () => {
+      c.save();
+      try {
+        const frame = recordingDraw.current ?? draw;
+        frame(c, w, h, displayTime, mode !== "ready");
+      } finally {
+        c.restore();
+      }
+    };
+    paint();
+    // A cold language load can finish after the first canvas paint.
+    if (mode === "ready" && document.fonts.status === "loading") {
+      let active = true;
+      void document.fonts.ready.then(() => {
+        if (active && !stop.current) paint();
+      });
+      return () => {
+        active = false;
+      };
     }
-  }, [draw, w, h, displayTime, mode]);
+  }, [draw, w, h, displayTime, mode, lang]);
   useEffect(() => {
     const cancel = () => {
       if (document.hidden && stop.current) {
@@ -180,7 +204,7 @@ export function Studio({
       document.removeEventListener("visibilitychange", cancel);
       stop.current?.(true);
     };
-  }, [duration, seek, audio, audioStart, format, draw]);
+  }, [duration, seek, audio, audioStart, format]);
   useEffect(() => {
     if (!seek) return;
     const frame = requestAnimationFrame(() => setTime(seek.time));
@@ -210,6 +234,7 @@ export function Studio({
       discard = abort;
       ended = true;
       stop.current = null;
+      recordingDraw.current = null;
       cancelAnimationFrame(frame);
       window.clearTimeout(finishTimer);
       if (rec && rec.state !== "inactive") rec.stop();
@@ -219,14 +244,19 @@ export function Studio({
     stop.current = done;
     try {
       const canvas = ref.current!;
+      if (record) recordingDraw.current = draw;
       setMode(record ? "exporting" : "playing");
       setTime(startAt);
       if (record) {
         const mime = recordingFormat(Boolean(audio));
         if (!mime || !canvas.captureStream)
-          throw Error(
+          throw new ToolError(
             "Video export needs canvas recording. Try a current Chrome, Edge, Firefox or Safari browser.",
           );
+        if (document.fonts.status === "loading") {
+          await document.fonts.ready;
+          if (ended) return;
+        }
         stream = canvas.captureStream(30);
       }
       let src: AudioBufferSourceNode | undefined;
@@ -270,7 +300,7 @@ export function Studio({
               name + (mime.includes("mp4") ? ".mp4" : ".webm"),
             );
           } catch (e) {
-            setFault(message(e));
+            setFault(message(e, "Could not save the video. Try again."));
           }
         };
         rec.start();
@@ -302,7 +332,7 @@ export function Studio({
               finishTimer = window.setTimeout(() => done(), 75);
             } catch (e) {
               done(true);
-              setFault(message(e));
+              setFault(message(e, "Recording failed. Try 720p or another browser."));
             }
           } else done();
           return;
@@ -312,23 +342,43 @@ export function Studio({
       frame = requestAnimationFrame(tick);
     } catch (e) {
       done(true);
-      setFault(message(e));
+      setFault(
+        message(
+          e,
+          record
+            ? "Recording failed. Try 720p or another browser."
+            : "Could not play the preview. Try another browser.",
+        ),
+      );
     }
   }
 
-  function image() {
+  async function image() {
     setFault("");
     try {
-      ref.current?.toBlob((blob) => {
+      let canvas = ref.current;
+      if (!canvas) return;
+      if (document.fonts.status === "loading") {
+        // Keep the selected language and playhead even if the user keeps editing.
+        await document.fonts.ready;
+        if (!ref.current) return;
+        canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const c = canvas.getContext("2d");
+        if (!c) throw new ToolError("Could not capture the image.");
+        draw(c, w, h, displayTime, false);
+      }
+      canvas.toBlob((blob) => {
         try {
-          if (!blob) throw Error("Could not capture the image.");
+          if (!blob) throw new ToolError("Could not capture the image.");
           download(blob, name + ".png");
         } catch (e) {
-          setFault(message(e));
+          setFault(message(e, "Could not capture the image."));
         }
       }, "image/png");
     } catch (e) {
-      setFault(message(e));
+      setFault(message(e, "Could not capture the image."));
     }
   }
 
@@ -374,7 +424,7 @@ export function Studio({
       </div>
       {(fault || error) && (
         <div className="cut-error" role="alert">
-          {fault || error}
+          <span translate="no">{t(fault || error || "")}</span>
           <button type="button" onClick={() => {
             setFault("");
             dismissError();
@@ -387,9 +437,9 @@ export function Studio({
         <section className="cut-main">
           <div className="cut-player" data-mode={mode} data-dropping={dropping}>
             <div className="cut-bar">
-              <span className="cut-badge">
+              <span translate="no" className="cut-badge">
                 <i />
-                {exporting ? "Recording" : badge}
+                {exporting ? t("Recording") : t(badge)}
               </span>
               <div className="cut-row">
                 <span className="cut-dims">
@@ -411,7 +461,7 @@ export function Studio({
                   aria-label="Save current frame as PNG"
                   title="Save frame as PNG"
                   disabled={exporting || waiting}
-                  onClick={image}
+                  onClick={() => void image()}
                 >
                   <Camera size={16} />
                 </button>
@@ -427,7 +477,8 @@ export function Studio({
                   ref={ref}
                   width={w}
                   height={h}
-                  aria-label={name + " video preview"}
+                  translate="no"
+                  aria-label={t(name + " video preview")}
                   style={{
                     touchAction: drag ? "none" : "auto",
                     cursor: drag ? "move" : "default",
@@ -460,20 +511,9 @@ export function Studio({
                 type="button"
                 className="cut-icon cut-play"
                 disabled={waiting}
-                title={
-                  exporting
-                    ? "Cancel export"
-                    : mode === "ready"
-                      ? "Play"
-                      : "Pause"
-                }
-                aria-label={
-                  exporting
-                    ? "Cancel export"
-                    : mode === "ready"
-                      ? "Play"
-                      : "Pause"
-                }
+                translate="no"
+                title={playAction}
+                aria-label={playAction}
                 onClick={() => void run(false)}
               >
                 {exporting ? (
@@ -488,6 +528,7 @@ export function Studio({
               <input
                 type="range"
                 aria-label="Seek preview"
+                aria-valuetext={timecode(displayTime)}
                 min={0}
                 max={duration}
                 step={0.01}
@@ -508,7 +549,11 @@ export function Studio({
                 {exporting ? (
                   <>
                     <Square size={15} />
-                    Cancel {Math.floor((100 * displayTime) / duration)}%
+                    <span translate="no">
+                      {t("Cancel {percent}", {
+                        percent: percent(Math.floor((100 * displayTime) / duration) / 100),
+                      })}
+                    </span>
                   </>
                 ) : (
                   <>
@@ -519,15 +564,15 @@ export function Studio({
               </button>
             </div>
           </div>
-          <p className="cut-hint" role="status">
+          <p className="cut-hint" role="status" translate="no">
             <Clapperboard size={14} />{" "}
             {dropping
-              ? "Drop a GPX, KML or GeoJSON file here."
+              ? t("Drop a GPX, KML or GeoJSON file here.")
               : waiting
-              ? "Reading your file…"
-              : exporting
-                ? "Keep this tab visible until your video downloads."
-                : "Video records in real time as WebM or MP4, depending on your browser. The camera button saves a PNG."}
+                ? t("Reading your file…")
+                : exporting
+                  ? t("Keep this tab visible until your video downloads.")
+                  : t("Video records in real time as WebM or MP4, depending on your browser. The camera button saves a PNG.")}
           </p>
           {timeline && (
             <fieldset className="cut-timeline" disabled={exporting || waiting}>

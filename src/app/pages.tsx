@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { product as p } from "./product";
 import { guide as g } from "./guide-data";
+import { RouteExample } from "./route-example";
 
 export function pageMetadata(path: string, label: string) {
   return {
@@ -32,13 +33,7 @@ export function Preview() {
   return (
     <a className="site-preview" href="/editor/" aria-label="Open editor">
       <div className="site-stage">
-        <img
-          src="/example.jpg"
-          alt={p.headline}
-          width="1024"
-          height="620"
-          fetchPriority="high"
-        />
+        <RouteExample />
       </div>
       <div className="site-caption">
         <span translate="no">{p.name}</span>

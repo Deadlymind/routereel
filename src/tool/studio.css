@@ -372,6 +372,12 @@ html.dark .cut-studio {
   color: var(--accent);
   unicode-bidi: isolate;
 }
+html:is([lang="ar"], [lang="ur"], [lang="bn"], [lang="hi"])
+  .cut-studio :is(.cut-mono, .cut-badge, .cut-slider output, .cut-transport > span, .cut-hint) {
+  font-family: "Loadout Script", system-ui, sans-serif;
+  letter-spacing: normal;
+  line-height: 1.6;
+}
 .cut-studio .cut-slider input {
   height: 30px;
   min-width: 0;
@@ -433,6 +439,10 @@ html.dark .cut-studio {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   align-items: end;
+}
+html:is([lang="ja"], [lang="ur"], [lang="uk"], [lang="ru"], [lang="pl"])
+  .cut-studio .cut-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
 }
 .cut-studio .cut-check {
   display: flex;

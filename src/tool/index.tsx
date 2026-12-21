@@ -1,11 +1,12 @@
 "use client";
 import { Route, RotateCcw, Upload } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { message } from "./media";
+import { t } from "@/i18n";
+import { useLocale } from "@/use-locale";
+import { message, ToolError } from "./media";
+import { defaults, routeText, settings } from "./presentation";
 import {
   demo,
-  dist,
-  gain,
   palettes,
   largestSegment,
   parseSegments,
@@ -17,24 +18,17 @@ import { Studio, Formats, Slider, type Format } from "./Studio";
 import "./studio.css";
 
 const example = demo();
-const defaults: Settings = {
-  theme: "Lagoon",
-  title: "The ridge loop",
-  activity: "Trail run",
-  unit: "km",
-  stroke: 8,
-  terrain: true,
-  ahead: true,
-  profile: true,
-};
 const initialTime = { time: 6.4 };
 export default function RouteReel() {
+  const lang = useLocale();
   const file = useRef<HTMLInputElement>(null);
   const [segments, setSegments] = useState([example]);
   const [segment, setSegment] = useState(0);
   const points = segments[segment];
-  const [name, setName] = useState("Sample · Ridge loop");
-  const [look, setLook] = useState(defaults);
+  const sample = points === example;
+  const [name, setName] = useState("");
+  const [options, setOptions] = useState(defaults);
+  const look = settings(options, sample);
   const [format, setFormat] = useState<Format>("16:9");
   const [seconds, setSeconds] = useState(10);
   const [error, setError] = useState("");
@@ -46,14 +40,18 @@ export default function RouteReel() {
     () => (reverse ? project(points.slice().reverse()) : path),
     [path, points, reverse],
   );
+  const text = useMemo(
+    () => routeText(lang, track, look.unit),
+    [lang, track, look.unit],
+  );
   function change(opts: Partial<Settings>) {
-    setLook((current) => ({ ...current, ...opts }));
+    setOptions((current) => ({ ...current, ...opts }));
   }
   function reset() {
     setSegments([example]);
     setSegment(0);
-    setName("Sample · Ridge loop");
-    setLook(defaults);
+    setName("");
+    setOptions(defaults);
     setFormat("16:9");
     setSeconds(10);
     setReverse(false);
@@ -76,7 +74,7 @@ export default function RouteReel() {
     setError("");
     try {
       if (f.size > 25 * 1024 * 1024)
-        throw Error("Use a route file smaller than 25 MB.");
+        throw new ToolError("Use a route file smaller than 25 MB.");
       const routes = parseSegments(await f.text());
       const selected = largestSegment(routes);
       project(routes[selected]);
@@ -84,10 +82,7 @@ export default function RouteReel() {
       setSegment(selected);
       setName(f.name);
       setReverse(false);
-      change({
-        title: "My route",
-        activity: "",
-      });
+      change({ title: undefined, activity: undefined });
       setSeek({ time: seconds * 0.65 });
     } catch (e) {
       setError(
@@ -105,7 +100,7 @@ export default function RouteReel() {
       title="Route replay"
       subtitle="Bring a run, ride or hike to life with a moving trail and elevation profile."
       name="routereel"
-      badge={points === example ? "Demo route" : "Track preview"}
+      badge={sample ? "Demo route" : "Track preview"}
       actions={
         <>
           <input
@@ -134,7 +129,7 @@ export default function RouteReel() {
       }
       duration={seconds}
       seek={seek}
-      draw={(c, w, h, t) => render(c, w, h, track, t / seconds, look)}
+      draw={(c, w, h, time) => render(c, w, h, track, time / seconds, look, text)}
       error={error}
       dismissError={() => setError("")}
       onFile={load}
@@ -144,7 +139,9 @@ export default function RouteReel() {
         <div className="cut-group">
           <div className="cut-row">
             <Route size={20} />
-            <strong style={{ overflowWrap: "anywhere" }}>{name}</strong>
+            <strong dir="auto" translate="no" style={{ overflowWrap: "anywhere" }}>
+              {sample ? t("Sample · Ridge loop") : name}
+            </strong>
           </div>
           {segments.length > 1 && (
             segments.length > 200 ? (
@@ -153,7 +150,7 @@ export default function RouteReel() {
                 min={1}
                 max={segments.length}
                 value={segment + 1}
-                unit={` / ${segments.length}`}
+                display={text.position(segment + 1, segments.length)}
                 onChange={(v) => selectSegment(v - 1)}
               />
             ) : (
@@ -166,8 +163,8 @@ export default function RouteReel() {
                   onChange={(e) => selectSegment(+e.target.value)}
                 >
                   {segments.map((line, i) => (
-                    <option key={`${i}-${line.length}`} value={i}>
-                      {i + 1} / {segments.length} · {line.length} points
+                    <option key={`${i}-${line.length}`} value={i} translate="no">
+                      {text.position(i + 1, segments.length)} · {text.points(line.length)}
                     </option>
                   ))}
                 </select>
@@ -182,17 +179,18 @@ export default function RouteReel() {
             }}
           >
             {[
-              ["Distance", dist(path.total, look.unit) + " " + look.unit],
-              ["Ascent", track.elevation ? gain(track.climb, look.unit) : "—"],
+              ["Distance", text.distance(path.total)],
+              ["Ascent", track.elevation ? text.height(track.climb) : "—"],
               [
                 "High point",
-                track.elevation ? gain(track.high, look.unit) : "—",
+                track.elevation ? text.height(track.high) : "—",
               ],
-              ["Track points", String(track.count)],
+              ["Track points", text.number(track.count)],
             ].map(([label, value]) => (
               <div key={label}>
                 <span className="cut-mono">{label}</span>
                 <div
+                  translate="no"
                   style={{
                     fontSize: 22,
                     fontWeight: 650,
@@ -220,6 +218,8 @@ export default function RouteReel() {
               Title
               <input
                 className="cut-input"
+                dir="auto"
+                data-user-content=""
                 value={look.title}
                 maxLength={40}
                 onChange={(e) => change({ title: e.target.value })}
@@ -231,6 +231,8 @@ export default function RouteReel() {
                 <input
                   maxLength={20}
                   className="cut-input"
+                  dir="auto"
+                  data-user-content=""
                   value={look.activity}
                   onChange={(e) => change({ activity: e.target.value })}
                 />
@@ -260,15 +262,16 @@ export default function RouteReel() {
           </section>
           <section>
             <h2>
-              Trail style <span className="cut-mono">{look.theme}</span>
+              Trail style <span translate="no" className="cut-mono">{t(look.theme)}</span>
             </h2>
             <div className="cut-swatches">
               {(Object.keys(palettes) as Settings["theme"][]).map((theme) => (
                 <button
                   type="button"
                   aria-pressed={look.theme === theme}
-                  aria-label={theme}
-                  title={theme}
+                  translate="no"
+                  aria-label={t(theme)}
+                  title={t(theme)}
                   key={theme}
                   onClick={() => change({ theme })}
                   style={{
@@ -285,6 +288,7 @@ export default function RouteReel() {
             <Slider
               label="Line weight"
               value={look.stroke}
+              display={text.number(look.stroke)}
               min={3}
               max={16}
               onChange={(stroke) => change({ stroke })}
@@ -312,7 +316,11 @@ export default function RouteReel() {
                 disabled={!track.elevation}
                 onChange={(e) => change({ profile: e.target.checked })}
               />
-              Elevation profile{!track.elevation ? " · No elevation data" : ""}
+              <span translate="no">
+                {track.elevation
+                  ? t("Elevation profile")
+                  : t("Elevation profile · No elevation data")}
+              </span>
             </label>
           </section>
           <section>
@@ -323,7 +331,7 @@ export default function RouteReel() {
               min={3}
               max={60}
               value={seconds}
-              unit="s"
+              display={text.seconds(seconds)}
               onChange={(s) => {
                 setSeconds(s);
                 setSeek({ time: 0.65 * s });
