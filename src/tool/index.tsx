@@ -7,7 +7,8 @@ import {
   dist,
   gain,
   palettes,
-  parseRoute,
+  largestSegment,
+  parseSegments,
   project,
   render,
   type Settings,
@@ -23,12 +24,15 @@ const defaults: Settings = {
   unit: "km",
   stroke: 8,
   terrain: true,
+  ahead: true,
   profile: true,
 };
 const initialTime = { time: 6.4 };
 export default function RouteReel() {
   const file = useRef<HTMLInputElement>(null);
-  const [points, setPoints] = useState(example);
+  const [segments, setSegments] = useState([example]);
+  const [segment, setSegment] = useState(0);
+  const points = segments[segment];
   const [name, setName] = useState("Sample · Ridge loop");
   const [look, setLook] = useState(defaults);
   const [format, setFormat] = useState<Format>("16:9");
@@ -43,10 +47,11 @@ export default function RouteReel() {
     [path, points, reverse],
   );
   function change(opts: Partial<Settings>) {
-    setLook({ ...look, ...opts });
+    setLook((current) => ({ ...current, ...opts }));
   }
   function reset() {
-    setPoints(example);
+    setSegments([example]);
+    setSegment(0);
     setName("Sample · Ridge loop");
     setLook(defaults);
     setFormat("16:9");
@@ -55,6 +60,16 @@ export default function RouteReel() {
     setError("");
     setSeek({ ...initialTime });
   }
+  function selectSegment(index: number) {
+    try {
+      project(segments[index]);
+      setSegment(index);
+      setSeek({ time: seconds * 0.65 });
+      setError("");
+    } catch (e) {
+      setError(message(e));
+    }
+  }
   async function load(f?: File) {
     if (!f) return;
     setWaiting(true);
@@ -62,14 +77,16 @@ export default function RouteReel() {
     try {
       if (f.size > 25 * 1024 * 1024)
         throw Error("Use a route file smaller than 25 MB.");
-      const route = parseRoute(await f.text());
-      project(route);
-      setPoints(route);
+      const routes = parseSegments(await f.text());
+      const selected = largestSegment(routes);
+      project(routes[selected]);
+      setSegments(routes);
+      setSegment(selected);
       setName(f.name);
       setReverse(false);
       change({
-        title: f.name.replace(/\.[^.]+$/, "").slice(0, 40),
-        activity: "My route",
+        title: "My route",
+        activity: "",
       });
       setSeek({ time: seconds * 0.65 });
     } catch (e) {
@@ -119,6 +136,8 @@ export default function RouteReel() {
       seek={seek}
       draw={(c, w, h, t) => render(c, w, h, track, t / seconds, look)}
       error={error}
+      dismissError={() => setError("")}
+      onFile={load}
       waiting={waiting}
       format={format}
       timeline={
@@ -127,6 +146,34 @@ export default function RouteReel() {
             <Route size={20} />
             <strong style={{ overflowWrap: "anywhere" }}>{name}</strong>
           </div>
+          {segments.length > 1 && (
+            segments.length > 200 ? (
+              <Slider
+                label="Route segment"
+                min={1}
+                max={segments.length}
+                value={segment + 1}
+                unit={` / ${segments.length}`}
+                onChange={(v) => selectSegment(v - 1)}
+              />
+            ) : (
+              <label className="cut-label">
+                Route segment
+                <select
+                  aria-label="Route segment"
+                  className="cut-input"
+                  value={segment}
+                  onChange={(e) => selectSegment(+e.target.value)}
+                >
+                  {segments.map((line, i) => (
+                    <option key={`${i}-${line.length}`} value={i}>
+                      {i + 1} / {segments.length} · {line.length} points
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )
+          )}
           <div
             style={{
               display: "grid",
@@ -242,6 +289,14 @@ export default function RouteReel() {
               max={16}
               onChange={(stroke) => change({ stroke })}
             />
+            <label className="cut-check">
+              <input
+                type="checkbox"
+                checked={look.ahead}
+                onChange={(e) => change({ ahead: e.target.checked })}
+              />
+              Show trail ahead
+            </label>
             <label className="cut-check">
               <input
                 type="checkbox"

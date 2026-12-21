@@ -94,6 +94,8 @@ type Props = {
   audioStart?: number;
   audioLoop?: boolean;
   error?: string;
+  dismissError: () => void;
+  onFile: (file: File) => void;
   seek?: { time: number };
   waiting?: boolean;
   beforePreview?: ReactNode;
@@ -115,7 +117,7 @@ function recordingFormat(hasSound: boolean) {
         "video/webm",
         "video/mp4",
       ];
-  return typeof MediaRecorder === "undefined"
+  return typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function"
     ? ""
     : choices.find((v) => MediaRecorder.isTypeSupported(v));
 }
@@ -136,6 +138,8 @@ export function Studio({
   audioStart = 0,
   audioLoop = false,
   error,
+  dismissError,
+  onFile,
   seek,
   waiting,
   beforePreview,
@@ -147,6 +151,7 @@ export function Studio({
   const [mode, setMode] = useState<"ready" | "playing" | "exporting">("ready");
   const [time, setTime] = useState(0);
   const [fault, setFault] = useState("");
+  const [dropping, setDropping] = useState(false);
   const [size, setSize] = useState(720);
   const exporting = mode === "exporting";
   const [x, y] = format.split(":").map(Number);
@@ -191,6 +196,7 @@ export function Studio({
     let stream: MediaStream | undefined, rec: MediaRecorder | undefined;
     let ctx: AudioContext | undefined;
     let frame = 0,
+      finishTimer = 0,
       ended = false,
       discard = false;
     const chunks: Blob[] = [];
@@ -205,6 +211,7 @@ export function Studio({
       ended = true;
       stop.current = null;
       cancelAnimationFrame(frame);
+      window.clearTimeout(finishTimer);
       if (rec && rec.state !== "inactive") rec.stop();
       else cleanup();
       setMode("ready");
@@ -269,12 +276,15 @@ export function Studio({
         rec.start();
       }
       const c = canvas.getContext("2d")!;
-      c.save();
-      try {
-        draw(c, w, h, startAt, true);
-      } finally {
-        c.restore();
+      function paint(at: number) {
+        c.save();
+        try {
+          draw(c, w, h, at, true);
+        } finally {
+          c.restore();
+        }
       }
+      paint(startAt);
       src?.start(0, audioStart + startAt);
       const began = performance.now();
       function tick(now: number) {
@@ -282,7 +292,19 @@ export function Studio({
         const t = startAt + Math.max(0, (now - began) / 1000);
         setTime(Math.min(duration, t));
         if (t >= duration) {
-          done();
+          if (stream) {
+            // React's draw effect may run after recorder.stop(). Commit the
+            // exact final frame now and allow capture at 30 fps to see it.
+            try {
+              paint(duration);
+              const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
+              track?.requestFrame?.();
+              finishTimer = window.setTimeout(() => done(), 75);
+            } catch (e) {
+              done(true);
+              setFault(message(e));
+            }
+          } else done();
           return;
         }
         frame = requestAnimationFrame(tick);
@@ -295,14 +317,52 @@ export function Studio({
   }
 
   function image() {
-    ref.current?.toBlob((blob) => {
-      if (blob) download(blob, name + ".png");
-      else setFault("Could not capture the image.");
-    }, "image/png");
+    setFault("");
+    try {
+      ref.current?.toBlob((blob) => {
+        try {
+          if (!blob) throw Error("Could not capture the image.");
+          download(blob, name + ".png");
+        } catch (e) {
+          setFault(message(e));
+        }
+      }, "image/png");
+    } catch (e) {
+      setFault(message(e));
+    }
   }
 
   return (
-    <div className={slug + " cut-studio"}>
+    <div
+      className={slug + " cut-studio"}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = exporting || waiting ? "none" : "copy";
+        setDropping(!exporting && !waiting);
+      }}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)))
+          setDropping(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDropping(false);
+        if (exporting || waiting) return;
+        const files = e.dataTransfer.files;
+        if (files.length !== 1) {
+          setFault("Drop one route file at a time.");
+          return;
+        }
+        setFault("");
+        onFile(files[0]);
+      }}
+      onChangeCapture={(e) => {
+        if (e.target instanceof HTMLInputElement && e.target.type === "file")
+          setFault("");
+      }}
+    >
       <div className="cut-head">
         <div>
           <h1>{title}</h1>
@@ -315,14 +375,17 @@ export function Studio({
       {(fault || error) && (
         <div className="cut-error" role="alert">
           {fault || error}
-          <button type="button" onClick={() => setFault("")} hidden={!fault}>
+          <button type="button" onClick={() => {
+            setFault("");
+            dismissError();
+          }}>
             Dismiss
           </button>
         </div>
       )}
       <div className="cut-grid">
         <section className="cut-main">
-          <div className="cut-player">
+          <div className="cut-player" data-mode={mode} data-dropping={dropping}>
             <div className="cut-bar">
               <span className="cut-badge">
                 <i />
@@ -458,7 +521,9 @@ export function Studio({
           </div>
           <p className="cut-hint" role="status">
             <Clapperboard size={14} />{" "}
-            {waiting
+            {dropping
+              ? "Drop a GPX, KML or GeoJSON file here."
+              : waiting
               ? "Reading your file…"
               : exporting
                 ? "Keep this tab visible until your video downloads."

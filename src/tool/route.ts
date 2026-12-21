@@ -15,39 +15,53 @@ export function distance(a: GeoPoint, b: GeoPoint) {
 
 function numeric(v: unknown) {
   if (typeof v === "number") return v;
-  return typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return typeof v === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v.trim())
+    ? Number(v) : NaN;
 }
 function coord(lon: unknown, lat: unknown, ele: unknown): GeoPoint {
-  const z = numeric(ele);
   return {
     lon: numeric(lon),
     lat: numeric(lat),
-    ele: Number.isFinite(z) ? z : undefined,
+    ele: ele == null || (typeof ele === "string" && !ele.trim()) ? undefined : numeric(ele),
   };
 }
 
-export function parseRoute(input: string): GeoPoint[] {
+function position(value: unknown): GeoPoint {
+  if (!Array.isArray(value) || value.length < 2 || !value.every(Number.isFinite))
+    throw Error("This track contains invalid coordinates.");
+  return { lon: value[0], lat: value[1], ele: value[2] };
+}
+
+export function parseSegments(input: string): GeoPoint[][] {
   const text = input.trim();
   const lines: GeoPoint[][] = [];
   if (text.startsWith("{")) {
-    function read(obj: unknown) {
+    function read(obj: unknown, depth = 0) {
+      if (depth > 32) throw Error("Invalid GeoJSON. Check your file and try again.");
       if (!obj || typeof obj !== "object") return;
       const g = obj as Record<string, unknown>;
       if (g.type === "FeatureCollection" && Array.isArray(g.features)) {
-        g.features.forEach(read);
+        for (const feature of g.features) read(feature, depth + 1);
         return;
       }
       if (g.type === "Feature") {
-        read(g.geometry);
+        read(g.geometry, depth + 1);
+        return;
+      }
+      if (g.type === "GeometryCollection" && Array.isArray(g.geometries)) {
+        for (const geometry of g.geometries) read(geometry, depth + 1);
         return;
       }
       if (g.type === "MultiLineString" && Array.isArray(g.coordinates)) {
         for (const cs of g.coordinates)
-          read({ type: "LineString", coordinates: cs });
+          read({ type: "LineString", coordinates: cs }, depth + 1);
         return;
       }
-      if (g.type === "LineString" && Array.isArray(g.coordinates))
-        lines.push(g.coordinates.map((v) => coord(v[0], v[1], v[2])));
+      if (g.type === "LineString") {
+        if (!Array.isArray(g.coordinates) || g.coordinates.length > 250000)
+          throw Error("Choose a track with 2 to 250,000 points.");
+        lines.push(g.coordinates.map(position));
+      }
     }
     read(JSON.parse(text));
   } else {
@@ -85,12 +99,23 @@ export function parseRoute(input: string): GeoPoint[] {
       );
     }
   }
-  if (!lines.some((s) => s.length >= 2))
+  const segments = lines.filter((s) => s.length >= 2);
+  if (!segments.length)
     throw Error(
       "No route was found. Use a GPX track or route, KML LineString or GeoJSON LineString.",
     );
-  // Keep one continuous segment rather than drawing jumps between disconnected tracks.
-  return lines.sort((a, b) => b.length - a.length)[0];
+  // Preserve source order so the user can identify a segment in the original file.
+  return segments;
+}
+
+export function largestSegment(segments: GeoPoint[][]) {
+  return segments.reduce((best, points, i) =>
+    points.length > segments[best].length ? i : best, 0);
+}
+
+export function parseRoute(input: string): GeoPoint[] {
+  const segments = parseSegments(input);
+  return segments[largestSegment(segments)];
 }
 
 export function project(points: GeoPoint[]) {
@@ -101,6 +126,7 @@ export function project(points: GeoPoint[]) {
       (p) =>
         !Number.isFinite(p.lat) ||
         !Number.isFinite(p.lon) ||
+        (p.ele !== undefined && (!Number.isFinite(p.ele) || Math.abs(p.ele) > 1_000_000)) ||
         Math.abs(p.lat) > 90 ||
         Math.abs(p.lon) > 180,
     )
@@ -231,6 +257,7 @@ export type Settings = {
   unit: "km" | "mi";
   stroke: number;
   terrain: boolean;
+  ahead: boolean;
   profile: boolean;
   activity: string;
 };
@@ -311,12 +338,12 @@ export function render(
     c.fillStyle = fill;
     c.fill();
   }
-  trace(line.length, true);
+  if (s.ahead) trace(line.length, true);
   c.shadowColor = accent + "7c";
   c.shadowBlur = scale * 0.019;
   trace(i, false);
   c.shadowBlur = 0;
-  for (const p of [line[0], line[line.length - 1]]) {
+  for (const p of s.ahead ? [line[0], line[line.length - 1]] : [line[0]]) {
     dot(cx + p.x * k, cy + p.y * k, 0.012, ink);
     dot(cx + p.x * k, cy + p.y * k, 0.007, bg);
   }
@@ -343,7 +370,7 @@ export function render(
     c.fillText(t, xx, yy, w * limit);
   }
   label(
-    s.activity.toUpperCase().split("").join(" "),
+    Array.from(s.activity.toUpperCase()).join(" "),
     x0,
     h * 0.068,
     0.017,
