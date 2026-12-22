@@ -154,7 +154,7 @@ export function placeNames(surface: Surface, scene: Scene, view: View, unit: num
 }
 
 /** Names of places, with the symbol of what they are. */
-export function drawSigns(surface: Surface, scene: Scene, view: View, unit: number, sides: readonly (Side | null)[], title?: Box): void {
+export function drawSigns(surface: Surface, scene: Scene, view: View, unit: number, sides: readonly (Side | null)[], heading?: Box): void {
   const { sheet, signs } = scene;
   const taken: Box[] = [];
   signs.forEach((sign, index) => {
@@ -166,7 +166,7 @@ export function drawSigns(surface: Surface, scene: Scene, view: View, unit: numb
     // A name that leaves the picture or runs under the title fades out in time. Half a word looks like a mistake.
     const rim = 8 * unit;
     const out = Math.max(rim - left, left + wide + rim - surface.width, rim - top, top + tall + rim - surface.height);
-    const under = title ? Math.min(title.x + title.width - left, left + wide - title.x, title.y + title.height - top, top + tall - title.y) : 0;
+    const under = heading ? Math.min(heading.x + heading.width - left, left + wide - heading.x, heading.y + heading.height - top, top + tall - heading.y) : 0;
     const alpha = (1 - soft(out / (34 * unit))) * (1 - soft(under / (26 * unit)));
     if (!side || alpha < 0.02) return;
     taken.push({ x: left, y: top, width: wide, height: tall });

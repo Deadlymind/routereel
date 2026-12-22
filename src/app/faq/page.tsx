@@ -113,7 +113,7 @@ export default function Page() {
           </section>
         ))}
       </div>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replaceAll("<", "\\u003c") }} />
+      <script type="application/ld+json">{JSON.stringify(data)}</script>
     </>
   );
 }

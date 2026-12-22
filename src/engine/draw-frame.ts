@@ -332,7 +332,7 @@ export type Prepared = {
   readonly layout: Layout;
   readonly whole: View;
   /** Where the title stands. Names that come too close to it fade out. */
-  readonly title?: Box;
+  readonly heading?: Box;
   /** Where the names stand, one for every sign. */
   readonly sides: readonly (Side | null)[];
 };
@@ -342,7 +342,7 @@ export function prepareFrame(surface: Surface, scene: Scene): Prepared {
   // The title and what stands beside it. Below the free part begins the profile.
   const head: Box = { x: 0, y: 0, width: surface.width, height: Math.max(0, layout.free.y - 12 * layout.unit) };
   const band: Box = { x: 0, y: layout.peak, width: surface.width, height: surface.height };
-  return { layout, whole, title: titleBox(surface, scene, layout), sides: placeNames(surface, scene, whole, layout.unit, [head, band]) };
+  return { layout, whole, heading: titleBox(surface, scene, layout), sides: placeNames(surface, scene, whole, layout.unit, [head, band]) };
 }
 
 /** For maps that are a part of the page and not a whole picture. */
@@ -383,7 +383,7 @@ export type Frame = {
 
 /** The land with everything that lies on it. Returns the view it was drawn with. */
 export function drawMap(surface: Surface, { scene, tick, prepared, paintLand, focus = null, marker = true }: Frame): View {
-  const { layout, whole, sides, title } = prepared;
+  const { layout, whole, sides, heading } = prepared;
   const { unit, free } = layout;
   const { look, sheet } = scene;
   const view = viewAt(scene, free, tick, whole);
@@ -393,7 +393,7 @@ export function drawMap(surface: Surface, { scene, tick, prepared, paintLand, fo
   const other = rivalAt(scene, tick.metres);
   drawRoute(surface, scene, view, tick.metres, unit, other, focus);
   if (look.marks) drawMarks(surface, scene, view, unit);
-  if (look.places) drawSigns(surface, scene, view, unit, sides, title);
+  if (look.places) drawSigns(surface, scene, view, unit, sides, heading);
   const passed = 260 / Math.max(1, scene.route.length / 40);
   drawPins(surface, scene, view, tick.metres, unit, tick.pause?.index ?? null, (index) => soft((tick.metres - scene.prints[index].metres) / passed + (tick.pause ? 1 : 0) + tick.finish));
   if (!marker) return view;
