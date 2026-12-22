@@ -1,6 +1,5 @@
 "use client";
 import { FolderOpen, Pause, Play } from "lucide-react";
-import { useTheme } from "next-themes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Box } from "@/engine/camera";
 import { ridgeLine } from "@/engine/draw-frame";
@@ -16,6 +15,7 @@ import { useScreen } from "@/map/use-screen";
 import { Choice } from "@/ui/controls";
 import { useFrames, useGlide, useStill } from "@/ui/motion";
 import { Ridge } from "@/ui/Ridge";
+import { useDark } from "@/ui/use-dark";
 import { useLocale } from "@/use-locale";
 import { useFileDoor } from "./door";
 
@@ -41,7 +41,7 @@ const scaled = ({ x, y, width, height }: Box, by: number): Box => ({ x: x * by, 
 
 export function Hero() {
   const lang = useLocale();
-  const { resolvedTheme } = useTheme();
+  const dark = useDark();
   const still = useStill();
   const { route } = sampleRoute();
   const land = useSampleLand();
@@ -62,16 +62,17 @@ export function Hero() {
   const text = useMemo(() => wordsFor(lang, "km", "pace"), [lang]);
   const heights = useMemo(() => shapeOf(route), [route]);
   const scene = useMemo(
-    () => land && makeScene({ route, land, look: { ...startLook, sheet: resolvedTheme === "dark" ? "Night hike" : "Meadow", zoom: 1.5 }, signs: sampleSigns(land), words: text }),
-    [route, land, resolvedTheme, text],
+    () => land && makeScene({ route, land, look: { ...startLook, sheet: dark ? "Night hike" : "Meadow", zoom: 1.5 }, signs: sampleSigns(land), words: text }),
+    [route, land, dark, text],
   );
   const posed = useMemo(() => scene && (pose.tilt === relief && pose.turn === 0 ? scene : turned(scene, pose.tilt, pose.turn)), [scene, pose]);
 
   // The one big moment: the flat map rises, and the marker sets out. It stops
-  // where the signpost stands on the calm side of the map, under the words.
+  // where the signpost stands on the calm side of the map, under the words. On
+  // a phone that is almost home, where the signpost covers no name.
   useEffect(() => {
     if (!scene || risen) return;
-    const rest = text.rtl && window.innerWidth > 900 ? 0.9 : 0.26;
+    const rest = window.innerWidth <= 900 ? 0.93 : text.rtl ? 0.9 : 0.26;
     const arrive = () => {
       setMoving(false);
       setRisen(true);

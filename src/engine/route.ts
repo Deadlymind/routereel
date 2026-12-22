@@ -184,24 +184,34 @@ export function endsOf(track: Track, { flat }: Projection): [readonly [number, n
   return [flat(track.lat[0], track.lon[0]), flat(track.lat[last], track.lon[last])];
 }
 
-export function prepare(track: Track, projection: Projection, { reverse = false, zones = [] }: { reverse?: boolean; zones?: readonly Zone[] } = {}): Cutting {
+/** The whole track, measured: smoothing at the edge of a circle may use what lies behind it, the picture may not. */
+type Survey = {
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  readonly d: Float64Array;
+  readonly z: Float32Array | null;
+  readonly t: Float64Array | null;
+  readonly clock: Float64Array | null;
+  readonly heart: Float32Array | null;
+  readonly speed: Float32Array | null;
+  readonly slope: Float32Array | null;
+  readonly starts: readonly number[];
+};
+
+function survey(track: Track, projection: Projection, reverse: boolean): Survey {
   const total = track.lat.length;
-  const from = (index: number) => (reverse ? total - 1 - index : index);
   const starts = reverse ? [0, ...track.pieces.slice(1).map((start) => total - start).reverse()] : [...track.pieces];
   const fresh = new Set(starts);
-
-  // The whole track first: smoothing at the edge of a circle may use what lies behind it, the picture may not.
   const x = new Float64Array(total);
   const y = new Float64Array(total);
   const d = new Float64Array(total);
+  let last = { lat: 0, lon: 0 };
   for (let at = 0; at < total; at += 1) {
-    const here = from(at);
-    const [east, south] = projection.flat(track.lat[here], track.lon[here]);
-    x[at] = east;
-    y[at] = south;
-    if (!at) continue;
-    const last = from(at - 1);
-    d[at] = d[at - 1] + (fresh.has(at) ? 0 : distance({ lat: track.lat[last], lon: track.lon[last] }, { lat: track.lat[here], lon: track.lon[here] }));
+    const index = reverse ? total - 1 - at : at;
+    const here = { lat: track.lat[index], lon: track.lon[index] };
+    [x[at], y[at]] = projection.flat(here.lat, here.lon);
+    if (at) d[at] = d[at - 1] + (fresh.has(at) ? 0 : distance(last, here));
+    last = here;
   }
   const pick = <T extends Float32Array | Float64Array>(values: T | null): T | null => (values && reverse ? (values.slice().reverse() as T) : values);
   const rawHeights = complete(pick(track.ele), d);
@@ -214,18 +224,40 @@ export function prepare(track: Track, projection: Projection, { reverse = false,
     if (t[total - 1] <= 0) t = null;
   }
   const z = rawHeights ? smoothed(rawHeights, d, 18) : null;
-  const speed = t ? change(d, t, 12) : null;
-  const slope = z ? change(z, d, 45) : null;
+  return { x, y, d, z, t, clock, heart, starts, speed: t ? change(d, t, 12) : null, slope: z ? change(z, d, 45) : null };
+}
 
-  // Then only what lies outside the circles.
-  type Row = { from: number; to: number; share: number };
-  const rows: Row[] = [];
+/** The last survey of a track. The circles are moved and resized far more often than anything else changes. */
+const surveys = new WeakMap<Track, { projection: Projection; reverse: boolean; made: Survey }>();
+function surveyOf(track: Track, projection: Projection, reverse: boolean): Survey {
+  const kept = surveys.get(track);
+  if (kept?.projection === projection && kept.reverse === reverse) return kept.made;
+  const made = survey(track, projection, reverse);
+  surveys.set(track, { projection, reverse, made });
+  return made;
+}
+
+export function prepare(track: Track, projection: Projection, { reverse = false, zones = [] }: { reverse?: boolean; zones?: readonly Zone[] } = {}): Cutting {
+  const total = track.lat.length;
+  const { x, y, d, z, t, clock, heart, speed, slope, starts } = surveyOf(track, projection, reverse);
+  const fresh = new Set(starts);
+
+  // Then only what lies outside the circles. A place on the line is a number: 12.5 lies halfway between the points 12 and 13.
   const kept: number[] = [];
+  const places: number[] = [];
   const hidden: [number, number][] = [];
   const hide = (start: number, end: number) => {
+    if (end <= start) return;
     const last = hidden[hidden.length - 1];
     if (last && start <= last[1] + 1e-6) last[1] = Math.max(last[1], end);
-    else if (end > start) hidden.push([start, end]);
+    else hidden.push([start, end]);
+  };
+  /** Whether the way from the point before to this one stays clear of every circle. */
+  const clear = (at: number): boolean => {
+    if (!zones.length) return true;
+    const long = Math.hypot(x[at] - x[at - 1], y[at] - y[at - 1]);
+    for (const zone of zones) if (Math.hypot(x[at] - zone.x, y[at] - zone.y) <= zone.radius + long) return false;
+    return true;
   };
   let pen = false;
   for (let at = 1; at < total; at += 1) {
@@ -233,48 +265,69 @@ export function prepare(track: Track, projection: Projection, { reverse = false,
       pen = false;
       continue;
     }
-    const spans = zones.length ? outside(x[at - 1], y[at - 1], x[at], y[at], zones) : ([[0, 1]] as Span[]);
+    if (clear(at)) {
+      if (!pen) {
+        kept.push(places.length);
+        places.push(at - 1);
+      }
+      places.push(at);
+      pen = true;
+      continue;
+    }
+    const spans = outside(x[at - 1], y[at - 1], x[at], y[at], zones);
     const step = d[at] - d[at - 1];
     let done = 0;
     for (const [open, close] of spans) {
       hide(d[at - 1] + step * done, d[at - 1] + step * open);
       done = close;
       if (!pen || open > 0) {
-        kept.push(rows.length);
-        rows.push({ from: at - 1, to: at, share: open });
+        kept.push(places.length);
+        places.push(at - 1 + open);
       }
-      rows.push({ from: at - 1, to: at, share: close });
+      places.push(at - 1 + close);
       pen = close >= 1;
     }
     hide(d[at - 1] + step * done, d[at]);
     if (!spans.length) pen = false;
   }
   const whole = d[total - 1];
-  const count = rows.length;
-  const take = (values: ArrayLike<number>, row: Row) => values[row.from] + (values[row.to] - values[row.from]) * row.share;
-  const column = <T extends Float32Array | Float64Array>(values: T, into: T): T => {
-    rows.forEach((row, at) => {
-      into[at] = take(values, row);
-    });
+  const count = places.length;
+  const take = (values: ArrayLike<number>, place: number): number => {
+    const index = Math.min(total - 2, Math.floor(place));
+    return values[index] + (values[index + 1] - values[index]) * (place - index);
+  };
+  const column = <T extends Float32Array | Float64Array>(values: T | null, make: (count: number) => T): T | null => {
+    if (!values) return null;
+    const into = make(count);
+    for (let at = 0; at < count; at += 1) into[at] = take(values, places[at]);
     return into;
   };
-  const start = rows[0];
+  const wide = (size: number) => new Float64Array(size);
+  const narrow = (size: number) => new Float32Array(size);
+  const begin = count ? Math.floor(places[0]) + 1 : 0;
   const before = {
-    distance: start ? take(d, start) : 0,
-    time: start && t ? take(t, start) : 0,
-    ascent: start && z && start.to > 1 ? climbed(z.subarray(0, start.to), starts.filter((one) => one < start.to)) : 0,
+    distance: count ? take(d, places[0]) : 0,
+    time: count && t ? take(t, places[0]) : 0,
+    ascent: z && begin > 1 ? climbed(z.subarray(0, begin), starts.filter((one) => one < begin)) : 0,
   };
   const pens = new Set(kept);
   /** Counts on where the line goes on, and stands still where it was lifted. */
   const running = (values: Float64Array): Float64Array => {
     const result = new Float64Array(count);
-    for (let at = 1; at < count; at += 1) result[at] = result[at - 1] + (pens.has(at) ? 0 : take(values, rows[at]) - take(values, rows[at - 1]));
+    let last = count ? take(values, places[0]) : 0;
+    for (let at = 1; at < count; at += 1) {
+      const here = take(values, places[at]);
+      result[at] = result[at - 1] + (pens.has(at) ? 0 : here - last);
+      last = here;
+    }
     return result;
   };
   const metres = running(d);
   const length = count ? metres[count - 1] : 0;
   if (length <= 0) return { route: null, hidden, whole, before };
-  const heights = z ? column(z, new Float32Array(count)) : null;
+  const origin = wide(count);
+  for (let at = 0; at < count; at += 1) origin[at] = reverse ? total - 1 - places[at] : places[at];
+  const heights = column(z, narrow);
   const time = t ? running(t) : null;
   let low: number | null = null;
   let high: number | null = null;
@@ -292,16 +345,16 @@ export function prepare(track: Track, projection: Projection, { reverse = false,
     before,
     route: {
       count,
-      x: column(x, new Float64Array(count)),
-      y: column(y, new Float64Array(count)),
+      x: column(x, wide) ?? wide(count),
+      y: column(y, wide) ?? wide(count),
       z: heights,
       d: metres,
       t: time,
-      clock: clock ? column(clock, new Float64Array(count)) : null,
-      origin: Float64Array.from(rows, (row) => mix(from(row.from), from(row.to), row.share)),
-      speed: speed ? column(speed, new Float32Array(count)) : null,
-      slope: slope ? column(slope, new Float32Array(count)) : null,
-      heart: heart ? column(heart, new Float32Array(count)) : null,
+      clock: column(clock, wide),
+      origin,
+      speed: column(speed, narrow),
+      slope: column(slope, narrow),
+      heart: column(heart, narrow),
       starts: kept,
       length,
       duration: time && time[count - 1] > 0 ? time[count - 1] : null,
@@ -455,8 +508,19 @@ export function worthDrawing(x: ArrayLike<number>, y: ArrayLike<number>, z: Arra
   return result;
 }
 
-/** The points a route is drawn through: at most a few thousand, whatever was recorded. */
-export function traceOf(route: Route, most = 3600): { points: Int32Array; starts: readonly number[] } {
+type Thin = { readonly points: Int32Array; readonly starts: readonly number[] };
+const thinned = new WeakMap<Route, Thin>();
+/** The points a route is drawn through: at most a few thousand, whatever was recorded. The same for every look, so they are found once. */
+export function traceOf(route: Route): Thin {
+  let thin = thinned.get(route);
+  if (!thin) {
+    thin = thinOut(route);
+    thinned.set(route, thin);
+  }
+  return thin;
+}
+
+function thinOut(route: Route, most = 3600): Thin {
   let west = Number.POSITIVE_INFINITY;
   let east = Number.NEGATIVE_INFINITY;
   for (const x of route.x) {

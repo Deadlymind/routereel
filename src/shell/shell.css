@@ -19,7 +19,8 @@
   align-items: center;
   gap: 6px;
   min-height: 64px;
-  padding-inline: var(--gutter);
+  /* The last button is wider than its icon. The icon ends where the page ends. */
+  padding-inline: var(--gutter) calc(var(--gutter) - 10px);
   padding-block: 8px;
   background: var(--paper);
   border-bottom: 1.5px solid var(--line);
@@ -93,6 +94,11 @@
   width: 40px;
   height: 40px;
   border-radius: 2px;
+}
+/* The list of keys names the two keys of the kit under "Everywhere". Here they would stand a second time, without a name. */
+.k-shortcut-groups dl > div:has(> dt:empty),
+.k-shortcut-groups section:not(:has(dt:not(:empty))) {
+  display: none;
 }
 .site-menu {
   display: none;
@@ -190,7 +196,7 @@
 @media (max-width: 420px) {
   .site-head {
     gap: 0;
-    padding-inline: 16px;
+    padding-inline-end: calc(var(--gutter) - 12px);
   }
   .site-name {
     font-size: 21px;

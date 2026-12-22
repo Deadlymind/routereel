@@ -1,8 +1,10 @@
 "use client";
+import { useMemo } from "react";
 import { converter, type Scale } from "@/engine/colour";
 import type { Route } from "@/engine/route";
 import type { Words } from "@/engine/words";
 import { t } from "@/i18n";
+import { measureTitle } from "./names";
 import "./colour-bar.css";
 
 /** One border of the scale, written as people read it. */
@@ -40,29 +42,56 @@ export function secondsOf(scale: Scale, route: Route): number[] | null {
 
 type Props = { scale: Scale; route: Route; words: Words; focus: number | null; onFocus: (step: number | null) => void; small?: boolean };
 
+/** What a step stands for: from where to where, how far and how long. */
+export function factsOf(scale: Scale, route: Route, words: Words, step: number, spent = secondsOf(scale, route)): string[] {
+  return [rangeOf(scale, words, step), words.join(words.distance(scale.metres[step], 1)), ...(spent ? [words.time(spent[step])] : [])];
+}
+
 /** The key to the colours. Every step is as wide as its share of the way, and shows its places when it is pressed. */
 export function ColourBar({ scale, route, words, focus, onFocus, small }: Props) {
-  const spent = secondsOf(scale, route);
-  return (
-    <div className={small ? "colour-bar small" : "colour-bar"}>
-      {scale.metres.map((metres, step) => (
-        <button
-          key={scale.colours[step]}
-          type="button"
-          aria-pressed={focus === step}
-          disabled={metres <= 0}
-          className="colour-step"
-          style={{ "--share": Math.max(0.085, metres / route.length), "--ink": scale.colours[step] } as React.CSSProperties}
-          onClick={() => onFocus(focus === step ? null : step)}
-        >
-          <span className="colour-block" />
+  const spent = useMemo(() => secondsOf(scale, route), [scale, route]);
+  const { measure, limits } = scale;
+  const steps = scale.metres.map((metres, step) => {
+    const facts = factsOf(scale, route, words, step, spent);
+    return (
+      <button
+        key={scale.colours[step]}
+        type="button"
+        aria-pressed={focus === step}
+        aria-label={small ? facts.join(", ") : undefined}
+        disabled={metres <= 0}
+        className="colour-step"
+        style={{ "--share": Math.max(small ? 0.14 : 0.085, metres / route.length), "--ink": scale.colours[step] } as React.CSSProperties}
+        onClick={() => onFocus(focus === step ? null : step)}
+      >
+        <span className="colour-block" />
+        {small ? (
+          // Where there is little room, only the borders between the colours are written.
+          step < limits.length && (
+            <span className="colour-limit figure" data-user-content="">
+              {measure === "slope" ? words.number(converter(measure, words.units, words.tempo).show(limits[step])) : writeLimit(scale, words, limits[step])}
+            </span>
+          )
+        ) : (
           <span className="colour-words" data-user-content="">
-            <strong>{rangeOf(scale, words, step)}</strong>
-            <span>{words.join(words.distance(metres, 1))}</span>
-            {spent && !small && <span>{words.time(spent[step])}</span>}
+            <strong>{facts[0]}</strong>
+            {facts.slice(1).map((fact, index) => (
+              <span key={index ? "time" : "distance"}>{fact}</span>
+            ))}
           </span>
-        </button>
-      ))}
+        )}
+      </button>
+    );
+  });
+  if (!small) return <div className="colour-bar">{steps}</div>;
+  // The same key as in the picture: the name, the unit, and the numbers under the borders.
+  return (
+    <div className="colour-key">
+      <p>
+        <strong>{measureTitle(measure, words.tempo)}</strong>
+        <span data-user-content="">{{ slope: "%", speed: words.tempoOf(3).unit, height: words.height(100).unit, heart: words.heart(100).unit }[measure]}</span>
+      </p>
+      <div className="colour-bar small">{steps}</div>
     </div>
   );
 }

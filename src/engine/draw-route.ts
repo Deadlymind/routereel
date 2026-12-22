@@ -91,9 +91,20 @@ function drawSymbol(surface: Surface, { kind }: Sign, x: number, y: number, unit
   }
 }
 
-/** Where a name stands, seen from its symbol. Water carries its name on itself. */
-export type Side = "right" | "left" | "upright" | "upleft" | "below" | "above" | "on";
-const beside: Record<Side, "left" | "right" | "center"> = { right: "left", upright: "left", left: "right", upleft: "right", below: "center", above: "center", on: "center" };
+/** The places a name can take, seen from its symbol: which way it is written, how far it stands off, and what it costs to stand there. */
+const stands = {
+  right: { align: "left", gap: 22, cost: 14 },
+  left: { align: "right", gap: 22, cost: 14 },
+  upright: { align: "left", gap: 10, cost: 20 },
+  upleft: { align: "right", gap: 10, cost: 20 },
+  downright: { align: "left", gap: 18, cost: 18 },
+  downleft: { align: "right", gap: 18, cost: 18 },
+  below: { align: "center", gap: 0, cost: 20 },
+  above: { align: "center", gap: 0, cost: 20 },
+} as const;
+type Stand = keyof typeof stands;
+/** Water carries its name on itself. */
+export type Side = Stand | "on";
 
 function nameBox(surface: Surface, { words, land }: Scene, sign: Sign, view: View, unit: number, side: Side) {
   const [x, y] = onScreen(view, sign);
@@ -103,42 +114,56 @@ function nameBox(surface: Surface, { words, land }: Scene, sign: Sign, view: Vie
   const height = land && sign.kind === "summit" && sign.height !== null ? words.join(words.height(sign.height)) : "";
   const wide = Math.max(surface.measure(sign.name, size, weight), height ? surface.measure(height, size * 0.82, 560) : 0);
   const tall = height ? size * 1.95 : size;
-  const align = beside[side];
-  const gap = (side === "upright" || side === "upleft" ? 9 : 18) * unit;
-  const left = align === "left" ? x + gap : align === "right" ? x - gap - wide : x - wide / 2;
-  const top = side === "above" ? y - 21 * unit - tall : side === "below" ? y + 17 * unit : side === "upright" || side === "upleft" ? y - 9 * unit - tall : y - tall / 2;
+  const { align, gap } = side === "on" ? stands.below : stands[side];
+  const left = align === "left" ? x + gap * unit : align === "right" ? x - gap * unit - wide : x - wide / 2;
+  const level = { above: -21 * unit - tall, upright: -9 * unit - tall, upleft: -9 * unit - tall, right: -tall / 2, left: -tall / 2, on: -tall / 2, downright: 2 * unit, downleft: 2 * unit, below: 17 * unit }[side];
+  const top = y + level;
   return { x, y, left, top, wide, tall, size, weight, height, water, align };
 }
 
+/** From this close to the edge of the picture on, a name fades out. Where it is drawn in full, it stands further in. */
+const edge = 31;
+/** The small print of a photo, in units: how large it is and how high it floats above its place. */
+const pin = { size: 52, lift: 12 };
+
 /**
  * Finds a side for every name: inside the picture, off everything in `avoid`,
- * off the other names, and rather not on the route. It is decided once for the
- * whole film, because names that hop from side to side are worse than a tight spot.
+ * off the photos and the other names, and rather not on the route. It is decided
+ * once for the whole film, because names that hop from side to side are worse
+ * than a tight spot. A name on the route can still be read, one letter under a
+ * photo spoils it: no number of crossings weighs as much as a photo.
  */
 export function placeNames(surface: Surface, scene: Scene, view: View, unit: number, avoid: readonly Box[], strict = false, before: readonly (Side | null)[] = []): (Side | null)[] {
   const { rail, route, land, signs } = scene;
   const [middle] = onScreen(view, { x: rail.x.reduce((sum, x) => sum + x, 0) / rail.x.length, y: 0, z: scene.pose.base });
   const way = signs.length ? Array.from({ length: 240 }, (_, index) => onScreen(view, spotOn(route, land, (route.length * index) / 239))) : [];
   const symbols = signs.map((sign) => onScreen(view, sign));
+  const pins = scene.prints.map((print): Box => {
+    const [x, y] = onScreen(view, print);
+    return { x: x - (pin.size / 2 + 4) * unit, y: y - (pin.size + pin.lift + 4) * unit, width: (pin.size + 8) * unit, height: (pin.size + 8) * unit };
+  });
   const taken: Box[] = [];
   const rim = 5 * unit;
+  const inset = edge * unit;
   const shared = (box: Box, left: number, top: number, wide: number, tall: number) => Math.max(0, Math.min(box.x + box.width, left + wide) - Math.max(box.x, left)) * Math.max(0, Math.min(box.y + box.height, top + tall) - Math.max(box.y, top));
   return signs.map((sign, index) => {
     if (sign.kind === "water") return "on";
-    const [away, higher]: Side[] = symbols[index][0] >= middle ? ["right", "upright"] : ["left", "upleft"];
+    const [away, higher]: Stand[] = symbols[index][0] >= middle ? ["right", "upright"] : ["left", "upleft"];
     let best: Side | null = away;
     let least = Number.POSITIVE_INFINITY;
-    for (const side of ["right", "left", "upright", "upleft", "below", "above"] as const) {
+    for (const side of Object.keys(stands) as Stand[]) {
       const { left, top, wide, tall } = nameBox(surface, scene, sign, view, unit, side);
       const area = wide * tall || 1;
-      const over = Math.max(0, rim - left, left + wide + rim - surface.width) + Math.max(0, rim - top, top + tall + rim - surface.height);
-      let cost = side === away ? 0 : side === higher ? 9 : side === "left" || side === "right" ? 14 : 20;
+      const over = Math.max(0, inset - left, left + wide + inset - surface.width) + Math.max(0, inset - top, top + tall + inset - surface.height);
+      let cost = side === away ? 0 : side === higher ? 9 : stands[side].cost;
       if (before[index] === side) cost -= 12;
       if (over > 0) cost += 1000 + over / unit;
       for (const box of avoid) if (shared(box, left - rim, top - rim, wide + rim * 2, tall + rim * 2) > 0) cost += 600 + (shared(box, left, top, wide, tall) / area) * 300;
-      for (const box of taken) cost += (shared(box, left, top, wide, tall) / area) * 300;
+      for (const box of taken) if (shared(box, left, top, wide, tall) > 0) cost += 220 + (shared(box, left, top, wide, tall) / area) * 300;
+      for (const box of pins) if (shared(box, left, top, wide, tall) > 0) cost += 260 + (shared(box, left, top, wide, tall) / area) * 300;
       for (const [other, [x, y]] of symbols.entries()) if (other !== index && x > left - rim && x < left + wide + rim && y > top - rim && y < top + tall + rim) cost += 60;
-      for (const [x, y] of way) if (x > left - rim && x < left + wide + rim && y > top - rim && y < top + tall + rim) cost += 9;
+      const crossed = way.filter(([x, y]) => x > left - rim && x < left + wide + rim && y > top - rim && y < top + tall + rim).length;
+      cost += Math.min(180, crossed * 9);
       if (cost < least) {
         least = cost;
         best = side;
@@ -163,11 +188,11 @@ export function drawSigns(surface: Surface, scene: Scene, view: View, unit: numb
     if (x < -60 * unit || y < -40 * unit || x > surface.width + 60 * unit || y > surface.height + 40 * unit) return;
     if (taken.some((box) => left < box.x + box.width && left + wide > box.x && top < box.y + box.height && top + tall > box.y)) return;
     drawSymbol(surface, sign, x, y, unit, sheet.ink, sheet.halo);
-    // A name that leaves the picture or runs under the title fades out in time. Half a word looks like a mistake.
-    const rim = 8 * unit;
-    const out = Math.max(rim - left, left + wide + rim - surface.width, rim - top, top + tall + rim - surface.height);
+    // A name that is about to leave the picture or to run under the title is gone before it is cut. Half a word looks like a mistake.
+    const inset = edge * unit;
+    const out = Math.max(inset - left, left + wide + inset - surface.width, inset - top, top + tall + inset - surface.height);
     const under = heading ? Math.min(heading.x + heading.width - left, left + wide - heading.x, heading.y + heading.height - top, top + tall - heading.y) : 0;
-    const alpha = (1 - soft(out / (34 * unit))) * (1 - soft(under / (26 * unit)));
+    const alpha = (1 - soft(out / (27 * unit))) * (1 - soft(under / (26 * unit)));
     if (!side || alpha < 0.02) return;
     taken.push({ x: left, y: top, width: wide, height: tall });
     const at = align === "left" ? left : align === "right" ? left + wide : x;
@@ -191,8 +216,8 @@ export function drawPins(surface: Surface, scene: Scene, view: View, metres: num
     const share = print.metres <= metres + 0.5 ? grown(index) : 0;
     if (share <= 0) return;
     const [x, y] = onScreen(view, print);
-    const size = 52 * unit * share;
-    const middle = y - size * 0.5 - 12 * unit * share;
+    const size = pin.size * unit * share;
+    const middle = y - size * 0.5 - pin.lift * unit * share;
     surface.fill(polygon(x - 6 * unit * share, y - 13 * unit * share, x + 6 * unit * share, y - 13 * unit * share, x, y), still, "#ffffff");
     paper(surface, x, middle, size, size, 0, unit * share, 4 * unit * share);
     surface.photo(print.photo, x - size / 2 + 4 * unit * share, middle - size / 2 + 4 * unit * share, size - 8 * unit * share, size - 8 * unit * share);

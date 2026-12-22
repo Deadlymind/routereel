@@ -3,7 +3,7 @@ import { Dices } from "lucide-react";
 import { inksOf, type Measure, measures, valuesOf } from "@/engine/colour";
 import { type SheetName, sheetNames } from "@/engine/sheets";
 import { t } from "@/i18n";
-import { ColourBar } from "@/map/ColourBar";
+import { ColourBar, factsOf } from "@/map/ColourBar";
 import { measureTitle, sheetTitle } from "@/map/names";
 import { Check, Choice, keepArrows, Trail } from "@/ui/controls";
 import { Swatch } from "@/ui/Swatch";
@@ -98,7 +98,13 @@ export function MapPanel({ project, made, edit, paint, focus, onFocus }: Props) 
         {scene?.scale && route && (
           <>
             <ColourBar small scale={scene.scale} route={route} words={words} focus={focus} onFocus={onFocus} />
-            <p className="hint">Press a colour to find its places on the map.</p>
+            {focus === null ? (
+              <p className="hint">Press a colour to find its places on the map.</p>
+            ) : (
+              <p className="hint" data-user-content="">
+                {factsOf(scene.scale, route, words, focus).join(", ")}
+              </p>
+            )}
             <Check checked={look.legend} onChange={(legend) => paint({ legend })}>
               Show the legend in the picture
             </Check>

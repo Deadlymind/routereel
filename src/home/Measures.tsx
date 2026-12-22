@@ -1,5 +1,4 @@
 "use client";
-import { useTheme } from "next-themes";
 import { useMemo, useRef, useState } from "react";
 import { type Measure, measures } from "@/engine/colour";
 import { makeScene, startLook } from "@/engine/scene";
@@ -11,12 +10,13 @@ import { measureTitle } from "@/map/names";
 import { sampleRoute, sampleSigns, useSampleLand } from "@/map/sample-scene";
 import { useScreen, useSeen } from "@/map/use-screen";
 import { Choice } from "@/ui/controls";
+import { useDark } from "@/ui/use-dark";
 import { useLocale } from "@/use-locale";
 
 /** The line coloured by what happened on it. Each part of the scale finds its places on the map. */
 export function Measures() {
   const lang = useLocale();
-  const { resolvedTheme } = useTheme();
+  const dark = useDark();
   const canvas = useRef<HTMLCanvasElement>(null);
   const near = useSeen(canvas);
   const land = useSampleLand(near);
@@ -25,8 +25,8 @@ export function Measures() {
   const [focus, setFocus] = useState<number | null>(null);
   const text = useMemo(() => wordsFor(lang, "km", "pace"), [lang]);
   const scene = useMemo(
-    () => makeScene({ route, land, look: { ...startLook, sheet: resolvedTheme === "dark" ? "Night hike" : "Meadow", tilt: 1.04, turn: -0.62, camera: "whole", colour: measure, weight: 11 }, signs: sampleSigns(land), words: text }),
-    [route, land, resolvedTheme, measure, text],
+    () => makeScene({ route, land, look: { ...startLook, sheet: dark ? "Night hike" : "Meadow", tilt: 1.04, turn: -0.62, camera: "whole", colour: measure, weight: 11 }, signs: sampleSigns(land), words: text }),
+    [route, land, dark, measure, text],
   );
   useScreen(
     canvas,

@@ -2,7 +2,7 @@
 // frame by frame. It goes on in a tab that is not visible.
 import { ToolError } from "../numbers";
 import { breathe } from "../read";
-import type { Packet } from "./mp4";
+import type { Colours, Packet } from "./mp4";
 
 export type Container = "mp4" | "webm";
 export type FilmSize = { readonly width: number; readonly height: number; readonly fps: number };
@@ -16,6 +16,20 @@ export type Film = FilmSize & {
   readonly signal: AbortSignal;
 };
 
+const primaries: ReadonlyMap<string, number> = new Map([["bt709", 1], ["bt470bg", 5], ["smpte170m", 6], ["bt2020", 9], ["smpte432", 12]]);
+const transfers: ReadonlyMap<string, number> = new Map([["bt709", 1], ["smpte170m", 6], ["linear", 8], ["iec61966-2-1", 13], ["pq", 16], ["hlg", 18]]);
+const matrices: ReadonlyMap<string, number> = new Map([["rgb", 0], ["bt709", 1], ["bt470bg", 5], ["smpte170m", 6], ["bt2020-ncl", 9]]);
+/**
+ * What the encoder made of the colours of the canvas. Every browser does it in
+ * its own way, and a file that claims another one is shown too dark or too pale.
+ */
+export function coloursOf(space: VideoColorSpaceInit | undefined): Colours | null {
+  if (typeof space?.fullRange !== "boolean") return null;
+  // 2 stands for "not said".
+  const code = (names: ReadonlyMap<string, number>, name: string | null | undefined) => names.get(name ?? "") ?? 2;
+  return { primaries: code(primaries, space.primaries), transfer: code(transfers, space.transfer), matrix: code(matrices, space.matrix), full: space.fullRange };
+}
+
 /** Lines and flat colours need more bits than a filmed landscape. */
 export const bitrateFor = ({ width, height, fps }: FilmSize): number => Math.round(Math.min(60_000_000, width * height * fps ** 0.75 * 0.45));
 
@@ -28,7 +42,7 @@ function candidates(container: Container, { width, height, fps }: FilmSize): Vid
     return ["6400", "4d00", "42e0"].map((profile) => ({ ...base, codec: `avc1.${profile}${twoSigns(level)}`, avc: { format: "avc" } }));
   }
   const level = rate <= 36 ? 31 : rate <= 73 ? 40 : rate <= 147 ? 41 : rate <= 295 ? 50 : 51;
-  return [{ ...base, codec: `vp09.00.${level}.08.01.01.01.01.00` }, { ...base, codec: `vp09.00.${level}.08` }];
+  return [{ ...base, codec: `vp09.00.${level}.08` }];
 }
 
 async function configFor(container: Container, size: FilmSize): Promise<VideoEncoderConfig | null> {
@@ -68,12 +82,14 @@ export async function encodeFilm(film: Film): Promise<Blob> {
   if (!config) throw new ToolError("This browser cannot write this format in this size. Choose a smaller size or the other format.");
   const packets: Packet[] = [];
   let description: Uint8Array | null = null;
+  let colours: Colours | null = null;
   let failure: unknown = null;
   const encoder = new VideoEncoder({
     output(chunk, metadata) {
       const data = new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);
       packets.push({ data, time: chunk.timestamp, key: chunk.type === "key" });
+      colours ??= coloursOf(metadata?.decoderConfig?.colorSpace);
       const given = metadata?.decoderConfig?.description;
       if (given && !description) description = given instanceof ArrayBuffer ? new Uint8Array(given.slice(0)) : new Uint8Array(ArrayBuffer.isView(given) ? given.buffer.slice(given.byteOffset, given.byteOffset + given.byteLength) : given);
     },
@@ -105,8 +121,8 @@ export async function encodeFilm(film: Film): Promise<Blob> {
     if (encoder.state !== "closed") encoder.close();
   }
   if (!packets.length) throw new ToolError("The browser made an empty video. Choose a smaller size or the other format.");
-  if (container === "mp4") return (await import("./mp4")).writeMp4(packets, { width, height, fps, description });
-  return (await import("./webm")).writeWebm(packets, { width, height, fps, description });
+  if (container === "mp4") return (await import("./mp4")).writeMp4(packets, { width, height, fps, description, colours });
+  return (await import("./webm")).writeWebm(packets, { width, height, fps, description, colours });
 }
 
 /** What browsers without an encoder of their own can record, in the order of preference. */

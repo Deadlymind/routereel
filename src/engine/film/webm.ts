@@ -31,11 +31,11 @@ const real = (name: number, value: number) => {
   return element(name, new Uint8Array(data.buffer));
 };
 
-export function writeWebm(packets: readonly Packet[], { width, height, fps }: FilmFormat): Blob {
+export function writeWebm(packets: readonly Packet[], { width, height, fps, colours }: FilmFormat): Blob {
   const head = element(0x1a45dfa3, whole(0x4286, 1), whole(0x42f7, 1), whole(0x42f2, 4), whole(0x42f3, 8), words(0x4282, "webm"), whole(0x4287, 4), whole(0x4285, 2));
   const info = element(0x1549a966, whole(0x2ad7b1, 1_000_000), real(0x4489, (packets.length * 1000) / fps), words(0x4d80, "RouteReel"), words(0x5741, "RouteReel"));
-  const colour = element(0x55b0, whole(0x55b1, 1), whole(0x55ba, 1), whole(0x55bb, 1), whole(0x55b9, 1));
-  const tracks = element(0x1654ae6b, element(0xae, whole(0xd7, 1), whole(0x73c5, 1), whole(0x83, 1), whole(0x9c, 0), whole(0x23e383, Math.round(1e9 / fps)), words(0x86, "V_VP9"), element(0xe0, whole(0xb0, width), whole(0xba, height), colour)));
+  const colour = colours ? [element(0x55b0, whole(0x55b1, colours.matrix), whole(0x55ba, colours.transfer), whole(0x55bb, colours.primaries), whole(0x55b9, colours.full ? 2 : 1))] : [];
+  const tracks = element(0x1654ae6b, element(0xae, whole(0xd7, 1), whole(0x73c5, 1), whole(0x83, 1), whole(0x9c, 0), whole(0x23e383, Math.round(1e9 / fps)), words(0x86, "V_VP9"), element(0xe0, whole(0xb0, width), whole(0xba, height), ...colour)));
 
   // A new cluster with every key picture: a player can begin at any of them.
   const clusters: { time: number; body: Uint8Array<ArrayBuffer> }[] = [];

@@ -7,7 +7,16 @@ export type Packet = {
   readonly time: number;
   readonly key: boolean;
 };
-export type FilmFormat = { readonly width: number; readonly height: number; readonly fps: number; readonly description: Uint8Array | null };
+/** How the encoder wrote the colours down, in the numbers of ITU-T H.273. */
+export type Colours = { readonly primaries: number; readonly transfer: number; readonly matrix: number; readonly full: boolean };
+export type FilmFormat = {
+  readonly width: number;
+  readonly height: number;
+  readonly fps: number;
+  readonly description: Uint8Array | null;
+  /** Null when the encoder does not say. Then the file does not either, and the pictures speak for themselves. */
+  readonly colours: Colours | null;
+};
 
 const bytes = (...values: number[]) => Uint8Array.from(values);
 const u16 = (value: number) => bytes(value >> 8, value);
@@ -53,7 +62,7 @@ function runs(values: readonly number[]): [number, number][] {
   return rows;
 }
 
-export function writeMp4(packets: readonly Packet[], { width, height, fps, description }: FilmFormat): Blob {
+export function writeMp4(packets: readonly Packet[], { width, height, fps, description, colours }: FilmFormat): Blob {
   if (!description) throw new Error("The encoder gave no description");
   const step = 1000;
   const clock = fps * step;
@@ -67,8 +76,7 @@ export function writeMp4(packets: readonly Packet[], { width, height, fps, descr
     "avc1",
     new Uint8Array(6), u16(1), new Uint8Array(16), u16(width), u16(height), u32(0x480000), u32(0x480000), u32(0), u16(1), new Uint8Array(32), u16(24), u16(0xffff),
     box("avcC", description),
-    // The colours are those of a television, BT.709.
-    box("colr", text("nclx"), u16(1), u16(1), u16(1), bytes(0)),
+    ...(colours ? [box("colr", text("nclx"), u16(colours.primaries), u16(colours.transfer), u16(colours.matrix), bytes(colours.full ? 0x80 : 0))] : []),
     box("pasp", u32(1), u32(1)),
   );
   const keys = packets.flatMap((packet, index) => (packet.key ? [[index + 1]] : []));

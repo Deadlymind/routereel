@@ -1,6 +1,5 @@
 "use client";
 import { House, MoveDiagonal2 } from "lucide-react";
-import { useTheme } from "next-themes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onScreen, type View } from "@/engine/camera";
 import { projection } from "@/engine/geo";
@@ -17,6 +16,7 @@ import { wordsFor } from "@/engine/words";
 import { t } from "@/i18n";
 import { useScreen, useSeen } from "@/map/use-screen";
 import { Trail } from "@/ui/controls";
+import { useDark } from "@/ui/use-dark";
 import { useLocale } from "@/use-locale";
 import { door, eveningRun } from "./evening";
 
@@ -35,7 +35,7 @@ const valley = (): Promise<Land | null> => {
 
 export function Hidden() {
   const lang = useLocale();
-  const { resolvedTheme } = useTheme();
+  const dark = useDark();
   const section = useRef<HTMLElement>(null);
   const yours = useRef<HTMLCanvasElement>(null);
   const theirs = useRef<HTMLCanvasElement>(null);
@@ -75,7 +75,7 @@ export function Hidden() {
     const zones = zonesFor(endsOf(track, flat), radius, chance);
     return { zone: zones[0], cutting: prepare(track, flat, { zones }) };
   }, [track, flat, radius]);
-  const sheet = resolvedTheme === "dark" ? "Night hike" : "Meadow";
+  const sheet = dark ? "Night hike" : "Meadow";
   const { route, hidden } = cutting;
   const scene = useMemo(() => land && route && makeScene({ route, land, look: { ...startLook, sheet, tilt: 0, camera: "whole", places: false, ahead: false }, words: text }), [route, land, sheet, text]);
 

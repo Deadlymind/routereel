@@ -70,9 +70,21 @@ function borders(sorted: Float32Array, measure: Measure, units: Units, tempo: Te
     .sort((a, b) => a - b);
 }
 
-export function scaleOf(route: Route, measure: Measure, { dark, units, tempo }: { dark: boolean; units: Units; tempo: Tempo }): Scale | null {
+type Terms = { readonly dark: boolean; readonly units: Units; readonly tempo: Tempo };
+const scales = new WeakMap<Route, Map<string, Scale>>();
+/** Sorting a long recording takes a while, and a map that is being turned asks for its colours again and again. */
+export function scaleOf(route: Route, measure: Measure, terms: Terms): Scale | null {
   const values = valuesOf(route, measure);
   if (!values) return null;
+  const known = scales.get(route) ?? new Map<string, Scale>();
+  scales.set(route, known);
+  const key = [measure, terms.dark, terms.units, terms.tempo].join();
+  const scale = known.get(key) ?? parted(route, values, measure, terms);
+  known.set(key, scale);
+  return scale;
+}
+
+function parted(route: Route, values: Float32Array, measure: Measure, { dark, units, tempo }: Terms): Scale {
   const limits = borders(values.slice().sort(), measure, units, tempo);
   const steps = new Uint8Array(route.count);
   for (let at = 0; at < route.count; at += 1) for (const limit of limits) if (values[at] >= limit) steps[at] += 1;

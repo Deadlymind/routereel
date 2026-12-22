@@ -1,6 +1,5 @@
 "use client";
 import { Dices } from "lucide-react";
-import { useTheme } from "next-themes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onScreen, type View } from "@/engine/camera";
 import type { Land } from "@/engine/land";
@@ -13,6 +12,7 @@ import { wordsFor } from "@/engine/words";
 import { t } from "@/i18n";
 import { sampleRoute } from "@/map/sample-scene";
 import { type Room, useScreen, useSeen } from "@/map/use-screen";
+import { useDark } from "@/ui/use-dark";
 import { useLocale } from "@/use-locale";
 
 /** Where the heights are written, as shares of the way. */
@@ -21,7 +21,7 @@ const posts = [0.02, 0.17, 0.33, 0.52, 0.69, 0.88];
 /** The same route twice: hanging in the air as the file knows it, and lying on land that was made up to fit. */
 export function Guess() {
   const lang = useLocale();
-  const { resolvedTheme } = useTheme();
+  const dark = useDark();
   const { route } = sampleRoute();
   const known = useRef<HTMLCanvasElement>(null);
   const made = useRef<HTMLCanvasElement>(null);
@@ -48,9 +48,9 @@ export function Guess() {
       const { x, y, z } = momentAt(route, share * route.length);
       return { x, y, z, name: words.join(words.height(z)), kind: "place", height: null };
     });
-    const look = { ...startLook, sheet: resolvedTheme === "dark" ? "Night hike" : "Meadow", tilt: 0.98, turn: -0.24, camera: "whole", ahead: false } as const;
+    const look = { ...startLook, sheet: dark ? "Night hike" : "Meadow", tilt: 0.98, turn: -0.24, camera: "whole", ahead: false } as const;
     return [makeScene({ route, land: null, look: { ...look, lines: false }, signs, words }), makeScene({ route, land, look, signs, words })];
-  }, [route, land, resolvedTheme, words]);
+  }, [route, land, dark, words]);
 
   const show = (scene: typeof bare, { width, height, dpr }: Room, over?: (surface: Surface, view: View) => void) => ({
     scene,

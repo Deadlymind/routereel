@@ -279,6 +279,19 @@ export function Editor() {
     },
     [edit, history],
   );
+  const settings = useRef<HTMLDivElement>(null);
+  /** On a phone the settings lie further down, below the picture that stays. Whoever picks a tab is taken there. */
+  const turnTo = (next: Panel) => {
+    setPanel(next);
+    if (!window.matchMedia("(max-width: 900px)").matches) return;
+    requestAnimationFrame(() => {
+      const stage = settings.current?.closest(".editor")?.querySelector(".stage");
+      if (!settings.current || !stage) return;
+      const { position, top } = getComputedStyle(stage);
+      const covered = position === "sticky" ? stage.clientHeight + Number.parseFloat(top) : 0;
+      window.scrollBy({ top: settings.current.getBoundingClientRect().top - covered, behavior: still ? "auto" : "smooth" });
+    });
+  };
   const { route, clock, scene, words, placed } = made;
   const pickPhoto = useCallback(
     (id: string, metres: number | null) => {
@@ -439,18 +452,19 @@ export function Editor() {
               setPicked(id);
               walk(metres, 0.9);
             }}
-            onHidden={() => setPanel("route")}
+            onHidden={() => turnTo("route")}
           />
         )}
         {!(film && route && clock) && (
           <div className="timeline-foot">
-            <Lock hidden={shownRadius} onOpen={() => setPanel("route")} />
+            <Lock hidden={shownRadius} onOpen={() => turnTo("route")} />
           </div>
         )}
       </div>
       <div className="side">
-        <Tabs label={t("Settings")} tabs={tabs} value={panel} onChange={setPanel} panel="panel" />
-        <div id="panel" className="panel" role="tabpanel" aria-labelledby={`panel-${panel}`}>
+        <Tabs label={t("Settings")} tabs={tabs} value={panel} onChange={turnTo} panel="panel" />
+        {/* A new element for every tab, so that each begins at its top. */}
+        <div key={panel} ref={settings} id="panel" className="panel" role="tabpanel" aria-labelledby={`panel-${panel}`}>
           {panel === "route" && <RoutePanel {...desk} onOpen={intake.pick} onSample={openSample} onReverse={reverse} onSaveRoute={saveRoute} />}
           {panel === "map" && <MapPanel {...desk} focus={focus} onFocus={setFocus} />}
           {panel === "text" && <TextPanel {...desk} />}

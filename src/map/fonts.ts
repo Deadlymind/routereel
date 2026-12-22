@@ -33,14 +33,13 @@ export function covers(range: string, text: string): boolean {
   return false;
 }
 
-const asAddress = (blob: Blob): Promise<string> =>
+export const asAddress = (blob: Blob): Promise<string> =>
   new Promise((done, failed) => {
     const reader = new FileReader();
     reader.onload = () => done(String(reader.result));
     reader.onerror = () => failed(reader.error);
     reader.readAsDataURL(blob);
   });
-export { asAddress };
 
 /** @font-face rules with the typefaces inside, for a file that has to look the same everywhere. Only the parts the text needs. */
 export async function facesFor(text: string): Promise<string> {

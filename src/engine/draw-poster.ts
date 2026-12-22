@@ -24,6 +24,33 @@ export function totalsOf({ route, words, look }: Pick<Scene, "route" | "words" |
   return all;
 }
 
+/** Where the numbers stand, seen from the edge at which reading begins, and how large they are. */
+export type Row = { readonly share: number; readonly at: readonly number[]; readonly wide: readonly number[] };
+const figure = { value: 58, unit: 29, gap: 9, label: 23 };
+/** All numbers get the same size. One row is spread from margin to margin, several rows stand in columns. */
+export function rowOf(surface: Surface, totals: readonly Total[], columns: number, room: number, unit: number): Row {
+  const gap = 38 * unit;
+  const natural = totals.map(({ reading: { value, unit: name }, label }) => {
+    const number = surface.measure(value, figure.value * unit, 760, true) + (name ? figure.gap * unit + surface.measure(name, figure.unit * unit, 600) : 0);
+    // Some languages need a long word where English says "Ascent". It may shrink a little before the numbers do.
+    return Math.max(number, surface.measure(label, figure.label * unit, 520) * 0.8);
+  });
+  if (totals.length > columns) {
+    const cell = room / columns;
+    return { share: Math.min(1, ...natural.map((long) => (cell - gap) / long)), at: totals.map((_, index) => (index % columns) * cell), wide: totals.map(() => cell - gap) };
+  }
+  const all = natural.reduce((sum, long) => sum + long, 0);
+  const share = Math.min(1, (room - gap * (totals.length - 1)) / (all || 1));
+  const free = totals.length > 1 ? (room - all * share) / (totals.length - 1) : 0;
+  const at: number[] = [];
+  let next = 0;
+  for (const long of natural) {
+    at.push(next);
+    next += long * share + free;
+  }
+  return { share, at, wide: natural.map((long) => long * share) };
+}
+
 export type PosterPlan = Prepared & {
   readonly title: Block;
   /** The line on which the last line of the title stands, and the note under it. */
@@ -32,6 +59,7 @@ export type PosterPlan = Prepared & {
   readonly note: string;
   readonly totals: readonly Total[];
   readonly columns: number;
+  readonly row: Row;
   readonly numbersFrom: number;
   readonly numbersRoom: number;
   readonly bar: { readonly x: number; readonly y: number; readonly metres: number; readonly text: string } | null;
@@ -48,7 +76,7 @@ function bigTitle(surface: Surface, text: string, room: number, most: number, le
   return { lines, size: Math.min(most, ...lines.map(sizeOf)) };
 }
 
-const row = 122;
+const rowTall = 122;
 export function planPoster(surface: Surface, scene: Scene): PosterPlan {
   const { width, height } = surface;
   const { look, route, words } = scene;
@@ -63,7 +91,7 @@ export function planPoster(surface: Surface, scene: Scene): PosterPlan {
   // From the lower edge up: numbers, note, title, and on top of them the ridge.
   const columns = lying ? Math.max(1, totals.length > 4 ? Math.ceil(totals.length / 2) : totals.length) : Math.max(1, totals.length > 4 ? 3 : totals.length);
   const rows = Math.ceil(totals.length / columns);
-  const numbersTall = rows ? rows * row * unit - 26 * unit : 0;
+  const numbersTall = rows ? rows * rowTall * unit - 26 * unit : 0;
   const numbersRoom = lying ? room * (totals.length > 2 ? 0.5 : 0.36) : room;
   const titleRoom = lying ? room - (totals.length ? numbersRoom + 60 * unit : 0) : room;
   const title = bigTitle(surface, scene.title, titleRoom, (lying ? 132 : 190) * unit, (lying ? 62 : 86) * unit);
@@ -113,7 +141,7 @@ export function planPoster(surface: Surface, scene: Scene): PosterPlan {
   const bar = at ? { ...at, metres, text } : null;
   const barBox: Box[] = bar ? [{ x: bar.x - 20 * unit, y: bar.y - 44 * unit, width: long + 40 * unit, height: 80 * unit }] : [];
   const sides = placeNames(surface, scene, whole, unit, [{ x: 0, y: 0, width, height: top - 12 * unit }, { x: 0, y: mix(foot, peak, 0.8), width, height }, ...barBox]);
-  return { layout: { unit, margin, free, foot, peak, numbers: bottom, figures: [] }, whole, sides, title, titleAt, noteAt, note, totals, columns, numbersFrom: lying ? width - margin - numbersRoom : margin, numbersRoom, bar };
+  return { layout: { unit, margin, free, foot, peak, numbers: bottom, figures: [] }, whole, sides, title, titleAt, noteAt, note, totals, columns, row: rowOf(surface, totals, columns, numbersRoom, unit), numbersFrom: lying ? width - margin - numbersRoom : margin, numbersRoom, bar };
 }
 
 const done = (route: Scene["route"]): Tick => ({ metres: route.length, pause: null, close: 0, finish: 1, begin: 1 });
@@ -144,7 +172,7 @@ function drawBar(surface: Surface, { sheet, pose }: Scene, { bar, whole, layout:
 export type PosterFrame = { readonly scene: Scene; readonly plan: PosterPlan; readonly paintLand?: (surface: Surface, view: View) => void; readonly focus?: number | null };
 export function drawPoster(surface: Surface, { scene, plan, paintLand, focus }: PosterFrame): void {
   const { route, sheet, words, look } = scene;
-  const { layout, title, titleAt, note, noteAt, totals, columns, numbersFrom, numbersRoom } = plan;
+  const { layout, title, titleAt, note, noteAt, totals, columns, row, numbersFrom, numbersRoom } = plan;
   const { unit, margin, foot, peak } = layout;
   const { width, height } = surface;
   drawMap(surface, { scene, tick: done(route), prepared: plan, paintLand, focus, marker: false });
@@ -170,22 +198,17 @@ export function drawPoster(surface: Surface, { scene, plan, paintLand, focus }: 
     const long = surface.measure(note, 34 * unit, 520);
     surface.text(note, start, noteAt, { size: 34 * unit * Math.min(1, most / long), weight: 520, colour: sheet.ridgeQuiet, align, rtl: words.rtl });
   }
-  const cell = numbersRoom / columns;
   const rows = Math.ceil(totals.length / columns);
   const from = words.rtl ? width - numbersFrom - numbersRoom : numbersFrom;
   totals.forEach(({ reading: { value, unit: name }, label }, index) => {
-    const column = index % columns;
-    const base = height - margin - (rows - 1 - Math.floor(index / columns)) * row * unit;
-    const x = words.rtl ? from + numbersRoom - column * cell : from + column * cell;
-    let size = 58 * unit;
-    let small = 29 * unit;
-    const need = surface.measure(value, size, 760, true) + (name ? 9 * unit + surface.measure(name, small, 600) : 0);
-    const squeeze = Math.min(1, (cell - 20 * unit) / need);
-    size *= squeeze;
-    small *= squeeze;
+    const base = height - margin - (rows - 1 - Math.floor(index / columns)) * rowTall * unit;
+    const x = words.rtl ? from + numbersRoom - row.at[index] : from + row.at[index];
+    const scale = unit * row.share;
+    const size = figure.value * scale;
     surface.text(value, x, base - 34 * unit, { size, weight: 760, colour: sheet.ridgeInk, align, tabular: true });
-    if (name) surface.text(name, x + (words.rtl ? -1 : 1) * (surface.measure(value, size, 760, true) + 9 * unit * squeeze), base - 34 * unit, { size: small, weight: 600, colour: sheet.ridgeInk, align });
-    const long = surface.measure(label, 23 * unit, 520);
-    surface.text(label, x, base, { size: 23 * unit * Math.min(1, (cell - 16 * unit) / long), weight: 520, colour: sheet.ridgeQuiet, align, rtl: words.rtl });
+    if (name) surface.text(name, x + (words.rtl ? -1 : 1) * (surface.measure(value, size, 760, true) + figure.gap * scale), base - 34 * unit, { size: figure.unit * scale, weight: 600, colour: sheet.ridgeInk, align });
+    const caption = figure.label * Math.max(scale, unit * 0.9);
+    const long = surface.measure(label, caption, 520);
+    surface.text(label, x, base, { size: caption * Math.min(1, row.wide[index] / long), weight: 520, colour: sheet.ridgeQuiet, align, rtl: words.rtl });
   });
 }

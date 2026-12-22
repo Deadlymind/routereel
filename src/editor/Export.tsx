@@ -58,8 +58,10 @@ export function Export({ project, made, edit, output, onOutput, share, onSave, o
   return (
     <section className={open ? "export open" : "export"} aria-label={t("Export")}>
       <button type="button" className="export-summary" aria-expanded={open} aria-controls="export-options" onClick={() => setOpen(!open)}>
-        <span className="figure" data-user-content="">
-          {summary.join(", ")}
+        <span className="export-facts figure" data-user-content="">
+          {summary.map((fact, index) => (
+            <span key={["first", "second", "third"][index]}>{fact}</span>
+          ))}
         </span>
         {open ? <ChevronDown size={18} strokeWidth={2.2} aria-hidden="true" /> : <ChevronUp size={18} strokeWidth={2.2} aria-hidden="true" />}
       </button>

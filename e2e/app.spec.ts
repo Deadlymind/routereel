@@ -51,6 +51,8 @@ async function picture(page: Page): Promise<number> {
   return last;
 }
 
+/** The dark band of the colours called "Meadow". */
+const forest = [30, 59, 47];
 /** Plays a film in the page and reports its size, its length and what can be seen at some of its moments. */
 async function watchFilm(page: Page, film: Buffer, type: string, moments: number[]) {
   await page.evaluate(
@@ -89,7 +91,15 @@ async function watchFilm(page: Page, film: Buffer, type: string, moments: number
           if (data[pixel] > 150 && data[pixel + 1] < 110 && data[pixel + 2] < 100) red += 1;
           sum = (sum * 31 + data[pixel] + data[pixel + 1] * 3) % 1_000_003;
         }
-        return { red, sum };
+        // The lowest strip of the film, between the numbers: always forest green.
+        const wide = Math.round(canvas.width * 0.06);
+        const { data: strip } = brush.getImageData(Math.round(canvas.width * 0.24), Math.round(canvas.height * 0.97), wide, 2);
+        const forest = [0, 0, 0];
+        for (let at = 0; at < strip.length; at += 1) if (at % 4 < 3) forest[at % 4] += strip[at] / (strip.length / 4);
+        const frame = new VideoFrame(video);
+        const space = JSON.stringify(frame.colorSpace);
+        frame.close();
+        return { red, sum, forest: forest.map(Math.round), space };
       }, moment),
     );
     await page.waitForTimeout(80);
@@ -102,6 +112,9 @@ async function watchFilm(page: Page, film: Buffer, type: string, moments: number
     video.remove();
     return { width, height, duration };
   });
+  console.log(`${type}: the forest is ${seen.map(({ forest }) => forest.join(" ")).join(", ")} and should be ${forest.join(" ")}. Colours of the film: ${seen[0].space}`);
+  // A film that says something wrong about its colours looks fine to every other check.
+  for (const one of seen) for (const [at, value] of forest.entries()) expect(Math.abs(one.forest[at] - value)).toBeLessThan(8);
   return { ...facts, seen };
 }
 
@@ -284,6 +297,8 @@ test.describe("the editor", () => {
     expect(text).toContain("Up &lt;b&gt;&amp;&lt;/b&gt; down");
     expect(text).toContain("16.6");
     expect(text).not.toContain("NaN");
+    // The photos travel inside the file. A link to them would lead nowhere on another computer.
+    expect(text.match(/<image href="data:image\/jpeg;base64,/g)).toHaveLength(3);
     // It opens as a picture, and has the shape of the paper.
     const shape = await page.evaluate(async (source) => {
       const image = new Image();
@@ -496,23 +511,36 @@ test.describe("the editor", () => {
     test.setTimeout(120_000);
     await editor(page);
     await page.evaluate(() => {
-      const gaps = window as unknown as { longest: number };
-      gaps.longest = 0;
+      const book = window as unknown as { pauses: [long: number, after: number][] };
+      book.pauses = [];
       let last = performance.now();
+      let chosen = last;
       const beat = () => {
         const now = performance.now();
-        gaps.longest = Math.max(gaps.longest, now - last);
+        book.pauses.push([Math.round(now - last), Math.round(last - chosen)]);
         last = now;
         setTimeout(beat, 20);
       };
       beat();
+      // What the test itself needs to hand twelve megabytes to the page is not the work of the app.
+      addEventListener(
+        "change",
+        () => {
+          book.pauses = [];
+          last = performance.now();
+          chosen = last;
+        },
+        { capture: true, once: true },
+      );
     });
     await open(page, gpx(hill(120_000).map(({ lat, lon, ele }, index) => ({ lat, lon, ele, time: setOut + index }))));
     await expect(page.getByText("over-the-hill.gpx is open.")).toBeVisible({ timeout: 60_000 });
     await expect(main(page)).toBeEnabled({ timeout: 30_000 });
-    const longest = await page.evaluate(() => (window as unknown as { longest: number }).longest);
-    console.log(`Longest pause while reading 120,000 points: ${Math.round(longest)} ms`);
-    expect(longest).toBeLessThan(2500);
+    const pauses = await page.evaluate(() => (window as unknown as { pauses: [number, number][] }).pauses);
+    pauses.sort(([one], [other]) => other - one);
+    console.log(`Longest pauses with 120,000 points: ${pauses.slice(0, 6).map(([long, after]) => `${long} ms at ${after}`).join(", ")}`);
+    expect(pauses.length).toBeGreaterThan(5);
+    expect(pauses[0][0]).toBeLessThan(2500);
   });
 });
 
@@ -532,7 +560,12 @@ test.describe("on a phone", () => {
       ["Race", "race"],
     ]) {
       await tab(page, name).tap();
-      await page.waitForTimeout(250);
+      // Whoever picks a tab sees its settings, and still sees the picture they change.
+      await expect.poll(() => page.evaluate(() => (document.querySelector("#panel") as HTMLElement).getBoundingClientRect().top < innerHeight - 260)).toBe(true);
+      await page.waitForTimeout(500);
+      const [shown, settings] = await page.evaluate(() => [".stage-picture", "#panel"].map((one) => (document.querySelector(one) as HTMLElement).getBoundingClientRect().toJSON()));
+      expect(shown.top).toBeGreaterThanOrEqual(0);
+      expect(settings.top).toBeGreaterThanOrEqual(shown.bottom);
       await shoot(page, `app-phone-${shot}`);
       expect(await overflow(page)).toEqual([]);
     }
@@ -540,6 +573,8 @@ test.describe("on a phone", () => {
     await page.getByRole("textbox", { name: "Title" }).fill("On the train home");
     await page.getByRole("button", { name: "Undo", exact: true }).tap();
     await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("The ridge loop");
+    // The profile lies between the picture and the settings.
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
     const box = await ridge(page).boundingBox();
     if (!box) throw new Error("No ridge");
     await page.touchscreen.tap(box.x + box.width * 0.7, box.y + box.height * 0.8);

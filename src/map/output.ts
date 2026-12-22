@@ -9,10 +9,10 @@ import { LandPlates, makeCanvas } from "@/engine/plates";
 import { breathe } from "@/engine/read";
 import type { Scene } from "@/engine/scene";
 import { SvgSurface } from "@/engine/svg";
-import { facesFor, fontsReady, mapFamily, posterFamily } from "./fonts";
+import { asAddress, facesFor, fontsReady, mapFamily, posterFamily } from "./fonts";
 
-async function png(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Blob> {
-  const blob = "toBlob" in canvas ? await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png")) : await canvas.convertToBlob({ type: "image/png" });
+async function pressed(canvas: HTMLCanvasElement | OffscreenCanvas, type: "image/png" | "image/jpeg", quality?: number): Promise<Blob> {
+  const blob = "toBlob" in canvas ? await new Promise<Blob | null>((done) => canvas.toBlob(done, type, quality)) : await canvas.convertToBlob({ type, quality });
   if (!blob) throw new ToolError("The picture could not be made. Choose a smaller size.");
   return blob;
 }
@@ -52,7 +52,7 @@ export async function stillPng(still: Still): Promise<Blob> {
       await ready(prepared);
       drawFrame(surface, { scene, tick, prepared, paintLand: (_, view) => plates.paint(brush, view, tick.close) });
     }
-    return await png(canvas);
+    return await pressed(canvas, "image/png");
   } finally {
     plates.close();
     canvas.width = 0;
@@ -60,9 +60,27 @@ export async function stillPng(still: Still): Promise<Blob> {
   }
 }
 
+/** A document has to carry its photos with it. They are small on the poster, so small copies do. */
+async function carried(prints: Scene["prints"]): Promise<Scene["prints"]> {
+  return Promise.all(
+    prints.map(async (print) => {
+      const { bitmap, width, height } = print.photo;
+      if (!bitmap) return print;
+      const share = Math.min(1, 480 / Math.min(width, height));
+      const { canvas, brush } = makeCanvas(Math.max(1, Math.round(width * share)), Math.max(1, Math.round(height * share)));
+      // A JPEG has no transparency. What was see-through lies on white paper.
+      brush.fillStyle = "#ffffff";
+      brush.fillRect(0, 0, canvas.width, canvas.height);
+      brush.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      return { ...print, photo: { width: canvas.width, height: canvas.height, address: await asAddress(await pressed(canvas, "image/jpeg", 0.88)) } };
+    }),
+  );
+}
+
 /** The poster as lines and words, for a printer of any size. */
-export async function posterSvg(scene: Scene, width: number, height: number): Promise<Blob> {
-  await fontsReady(scene.words.lang);
+export async function posterSvg(shown: Scene, width: number, height: number): Promise<Blob> {
+  await fontsReady(shown.words.lang);
+  const scene = { ...shown, prints: await carried(shown.prints) };
   const { brush } = makeCanvas(1, 1);
   const ruler = new CanvasSurface(brush, mapFamily());
   const surface = new SvgSurface(width, height, {

@@ -1,5 +1,6 @@
 "use client";
 import { ImagePlus, Trash2 } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { pointAt } from "@/engine/route";
 import { t } from "@/i18n";
 import { Trail } from "@/ui/controls";
@@ -19,6 +20,11 @@ export function PhotosPanel({ project, made, edit, picked, busy, onAdd, onPick, 
   const { placed, route, words } = made;
   const change = (id: string, patch: Partial<Picture>, label: string) => edit((now) => ({ pictures: now.pictures.map((one) => (one.id === id ? { ...one, ...patch } : one)) }), `${label}-${id}`);
   const far = words.units === "mi" ? 1609.344 : 1000;
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    // On a phone this would pull the profile away from under the finger.
+    if (picked && window.matchMedia("(min-width: 901px)").matches) list.current?.querySelector(".picked")?.scrollIntoView({ block: "nearest" });
+  }, [picked]);
   return (
     <>
       <section className="part">
@@ -36,7 +42,7 @@ export function PhotosPanel({ project, made, edit, picked, busy, onAdd, onPick, 
         {pictures.length > 0 && <Trail label={t("Each is shown for")} value={hold} min={limits.hold[0]} max={limits.hold[1]} step={0.1} unit={t("s")} onChange={(value) => edit({ hold: value }, "hold")} />}
       </section>
       {placed.length > 0 && (
-        <ul className="shots">
+        <ul ref={list} className="shots">
           {placed.map(({ picture, photo, metres, caption }) => (
             <li key={picture.id} className={picked === picture.id ? "shot picked" : "shot"}>
               <button type="button" className="shot-view" onClick={() => onPick(picture.id, metres)} aria-label={t("Go to the photo {name}", { name: caption })} disabled={metres === null}>

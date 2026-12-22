@@ -35,60 +35,68 @@ export function Bar({ project, edit, onOpen, undo, redo, canUndo, canRedo, kept 
   const { sample, name, as, shape, paper } = project;
   return (
     <div className="bar" data-invite={sample || undefined}>
-      <button type="button" className="plain bar-open" onClick={onOpen}>
-        <FolderOpen size={18} strokeWidth={2} aria-hidden="true" />
-        Open GPS file
-      </button>
-      <p className="bar-name">
-        <strong data-user-content="" title={sample ? undefined : name}>
-          {sample ? t("Sample trail") : name}
-        </strong>
-        {kept && <small className={kept === "refused" ? "alarm" : undefined}>{kept === "yes" ? "Kept in this browser" : "This browser keeps nothing. Save before you leave."}</small>}
-      </p>
-      <Choice<Project["as"]>
-        label={t("What to make")}
-        quiet
-        value={as}
-        options={[
-          { value: "film", text: t("Film") },
-          { value: "poster", text: t("Poster") },
-        ]}
-        onChange={(next) => edit({ as: next })}
-      />
-      {as === "film" ? (
-        <Choice<Shape>
-          label={t("Shape")}
+      <div className="bar-file">
+        <button type="button" className="plain bar-open" onClick={onOpen}>
+          <FolderOpen size={18} strokeWidth={2} aria-hidden="true" />
+          Open GPS file
+        </button>
+        <p className="bar-name">
+          <strong data-user-content="" title={sample ? undefined : name}>
+            {sample ? t("Sample trail") : name}
+          </strong>
+          {kept && <small className={kept === "refused" ? "alarm" : undefined}>{kept === "yes" ? "Kept in this browser" : "This browser keeps nothing. Save before you leave."}</small>}
+        </p>
+      </div>
+      <div className="bar-make">
+        <Choice<Project["as"]>
+          label={t("What to make")}
           quiet
-          value={shape}
-          options={(Object.keys(shapes) as Shape[]).map((one) => ({
-            value: one,
-            name: { "16:9": t("16:9, for screens"), "1:1": t("1:1, square"), "4:5": t("4:5, for feeds"), "9:16": t("9:16, for phones") }[one],
-            text: (
-              <>
-                <Outline ratio={shapes[one][0] / shapes[one][1]} />
-                <span className="shape-name">{one}</span>
-              </>
-            ),
-          }))}
-          onChange={(next) => edit({ shape: next })}
+          value={as}
+          options={[
+            { value: "film", text: t("Film") },
+            { value: "poster", text: t("Poster") },
+          ]}
+          onChange={(next) => edit({ as: next })}
         />
-      ) : (
-        <Choice<Paper>
-          label={t("Paper")}
-          quiet
-          value={paper}
-          options={sheetsOfPaper.map(({ value, ratio }) => ({
-            value,
-            text: (
-              <>
-                <Outline ratio={ratio} />
-                <span>{value === "portrait" ? t("Upright") : t("Lying")}</span>
-              </>
-            ),
-          }))}
-          onChange={(next) => edit({ paper: next })}
-        />
-      )}
+        {as === "film" ? (
+          <Choice<Shape>
+            label={t("Shape")}
+            quiet
+            value={shape}
+            options={(Object.keys(shapes) as Shape[]).map((one) => ({
+              value: one,
+              name: { "16:9": t("16:9, for screens"), "1:1": t("1:1, square"), "4:5": t("4:5, for feeds"), "9:16": t("9:16, for phones") }[one],
+              text: (
+                <>
+                  <Outline ratio={shapes[one][0] / shapes[one][1]} />
+                  <span className="shape-name">{one}</span>
+                </>
+              ),
+            }))}
+            onChange={(next) => edit({ shape: next })}
+          />
+        ) : (
+          <Choice<Paper>
+            label={t("Paper")}
+            quiet
+            value={paper}
+            options={sheetsOfPaper.map(({ value, ratio }) => {
+              const name = value === "portrait" ? t("Upright") : t("Lying");
+              return {
+                value,
+                name,
+                text: (
+                  <>
+                    <Outline ratio={ratio} />
+                    <span className="paper-name">{name}</span>
+                  </>
+                ),
+              };
+            })}
+            onChange={(next) => edit({ paper: next })}
+          />
+        )}
+      </div>
       <div className="bar-undo">
         <button type="button" className="head-button" onClick={undo} disabled={!canUndo} aria-label={t("Undo")} title={t("Undo")}>
           <Undo2 size={20} strokeWidth={2} aria-hidden="true" />

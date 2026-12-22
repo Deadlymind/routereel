@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { bitrateFor } from "./encode";
+import { bitrateFor, coloursOf } from "./encode";
 import { type Packet, writeMp4 } from "./mp4";
 import { writeWebm } from "./webm";
 
 const packets = (count: number, fps: number, order = (index: number) => index): Packet[] =>
   Array.from({ length: count }, (_, index) => ({ data: Uint8Array.from({ length: 40 + index }, (_unused, at) => (at * 7 + index) & 255), time: Math.round((order(index) * 1e6) / fps), key: index % 60 === 0 }));
-const format = { width: 1920, height: 1080, fps: 30, description: Uint8Array.from([1, 100, 0, 40, 255, 225, 0, 0]) };
+const format = { width: 1920, height: 1080, fps: 30, description: Uint8Array.from([1, 100, 0, 40, 255, 225, 0, 0]), colours: null };
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
 /** All boxes of an MP4 with where they lie. */
@@ -70,6 +70,14 @@ describe("MP4", () => {
     expect(offsets.map((offset, index) => (index * 1000 + offset - shift) / 1000)).toEqual(order);
   });
 
+  it("names the colours the way the encoder wrote them, or not at all", async () => {
+    const plain = String.fromCharCode(...(await bytesOf(writeMp4(packets(3, 30), format))));
+    expect(plain).not.toContain("colr");
+    const bytes = await bytesOf(writeMp4(packets(3, 30), { ...format, colours: { primaries: 1, transfer: 13, matrix: 6, full: true } }));
+    const at = String.fromCharCode(...bytes).indexOf("colrnclx") + 8;
+    expect([...bytes.subarray(at, at + 7)]).toEqual([0, 1, 0, 13, 0, 6, 0x80]);
+  });
+
   it("refuses to write a file that no player could open", () => {
     expect(() => writeMp4(packets(3, 30), { ...format, description: null })).toThrow();
   });
@@ -116,6 +124,30 @@ describe("WebM", () => {
     expect(pictures).toHaveLength(150);
     expect([...bytes.subarray(pictures[7].from + 4, pictures[7].to)]).toEqual([...all[7].data]);
   });
+
+  it("names the colours the way the encoder wrote them, or not at all", async () => {
+    /** The element with the colours, if the file has one. */
+    const colour = (bytes: Uint8Array) => {
+      const inside = (parts: Element[], id: number) => {
+        const found = parts.find((part) => part.id === id);
+        return found ? elements(bytes, found.from, found.to) : [];
+      };
+      const segment = inside(elements(bytes, 0, bytes.length), 0x18538067);
+      return inside(inside(inside(inside(segment, 0x1654ae6b), 0xae), 0xe0), 0x55b0).map((part) => [part.id, number(bytes, part)]);
+    };
+    expect(colour(await bytesOf(writeWebm(packets(3, 30), format)))).toEqual([]);
+    const full = { primaries: 1, transfer: 13, matrix: 1, full: true };
+    // Matrix, transfer, primaries, and 2 for the full range.
+    expect(colour(await bytesOf(writeWebm(packets(3, 30), { ...format, colours: full })))).toEqual([[0x55b1, 1], [0x55ba, 13], [0x55bb, 1], [0x55b9, 2]]);
+    expect(colour(await bytesOf(writeWebm(packets(3, 30), { ...format, colours: { ...full, full: false } }))).at(-1)).toEqual([0x55b9, 1]);
+  });
+});
+
+it("translates what browsers say about colours", () => {
+  expect(coloursOf({ primaries: "bt709", transfer: "iec61966-2-1", matrix: "smpte170m", fullRange: true })).toEqual({ primaries: 1, transfer: 13, matrix: 6, full: true });
+  expect(coloursOf({ primaries: null, transfer: null, matrix: null, fullRange: false })).toEqual({ primaries: 2, transfer: 2, matrix: 2, full: false });
+  expect(coloursOf(undefined)).toBeNull();
+  expect(coloursOf({})).toBeNull();
 });
 
 it("asks for more bits for more pixels, but never for more than players take", () => {
