@@ -23,6 +23,10 @@
   margin-inline: auto;
   padding-inline: var(--gutter);
 }
+/* The last lines stay clear of the summit in the footer. */
+:is(.columns, .asked, .policy).page-body {
+  padding-bottom: clamp(36px, 4vw, 64px);
+}
 .page-body h2 {
   font-size: clamp(27px, 2.7vw, 40px);
 }
@@ -41,7 +45,7 @@
   content: "";
   position: absolute;
   inset-block: 30px 44px;
-  inset-inline-start: calc(var(--rail) / 2 - 3px);
+  inset-inline-start: calc(var(--gutter) + var(--rail) / 2 - 3px);
   width: 6px;
 }
 .way::before {
@@ -115,7 +119,7 @@
 }
 .guess-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   align-items: end;
   gap: 16px clamp(28px, 5vw, 84px);
 }
@@ -213,9 +217,6 @@
 }
 .asked details {
   border-top: 1.5px solid var(--line);
-}
-.asked details:last-child {
-  border-bottom: 1.5px solid var(--line);
 }
 .asked summary {
   display: flex;

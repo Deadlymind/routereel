@@ -128,8 +128,8 @@ test.describe("the home page", () => {
     await page.waitForURL("**/editor/");
     await expect(main(page)).toBeEnabled({ timeout: 20_000 });
     // Both show the same point of the way. The editor leaves the first metres out and counts from where the visible part begins.
-    const there = Number.parseFloat(((await ridge(page).getAttribute("aria-valuetext")) ?? "").split(",")[0]);
-    expect(Math.abs(there - Number.parseFloat(place))).toBeLessThan(0.45);
+    const apart = async () => Math.abs(Number.parseFloat(((await ridge(page).getAttribute("aria-valuetext")) ?? "").split(",")[0]) - Number.parseFloat(place));
+    await expect.poll(apart).toBeLessThan(0.45);
     expect(problems).toEqual([]);
   });
 

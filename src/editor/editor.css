@@ -75,6 +75,22 @@
   opacity: 0.38;
 }
 
+/* Messages come in at the upper edge of the desk. The lower one belongs to the numbers of the film and to the button that saves it. */
+body:has(.editor) .k-toasts {
+  top: 138px;
+  bottom: auto;
+}
+@media (min-width: 901px) {
+  body:has(.editor) .k-toasts {
+    inset-inline-end: 404px;
+  }
+}
+@media (max-width: 900px) {
+  body:has(.editor) .k-toasts {
+    top: 192px;
+  }
+}
+
 /* The desk */
 .work {
   grid-area: work;

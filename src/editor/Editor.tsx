@@ -85,28 +85,29 @@ export function Editor() {
 
   /** While the marker glides to its resting place. Whoever takes hold of anything ends that. */
   const gliding = useRef(false);
-  const { jump, seek, pause, toggle } = player;
+  const { seek, pause, toggle } = player;
+  const { route: shown, landReady } = made;
   useEffect(() => {
-    const { clock, route } = made;
-    if (bound === null || !draft.ready || !clock || !route || (bound === "rest" && !made.landReady)) return;
+    if (bound === null || !draft.ready || !shown || (bound === "rest" && !landReady)) return;
     setBound(null);
     gliding.current = false;
     if (bound !== "rest") {
       // What lies in the hidden part is not on the map. Its nearer end is.
-      const [first, last] = [route.origin[0], route.origin[route.count - 1]];
-      jump(clock.when(metresOf(route, bound) ?? (Math.abs(bound - first) < Math.abs(bound - last) ? 0 : route.length)));
+      const [first, last] = [shown.origin[0], shown.origin[shown.count - 1]];
+      seek(metresOf(shown, bound) ?? (Math.abs(bound - first) < Math.abs(bound - last) ? 0 : shown.length));
       return;
     }
-    const end = clock.when(route.length * rest);
+    // By metres and not by seconds: a photo that is opened in the meantime adds time to the film.
+    const end = shown.length * rest;
     if (still) {
-      jump(end);
+      seek(end);
       return;
     }
     gliding.current = true;
     glide(1.7, (share) => {
-      if (gliding.current) jump(soft(share) * end);
+      if (gliding.current) seek(soft(share) * end);
     });
-  }, [bound, draft.ready, made, still, glide, jump]);
+  }, [bound, draft.ready, shown, landReady, still, glide, seek]);
   const walk = useCallback(
     (metres: number, since?: number) => {
       gliding.current = false;

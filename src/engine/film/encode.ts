@@ -50,6 +50,18 @@ export async function containersFor(size: FilmSize): Promise<Container[]> {
   return able.filter((container) => container !== null);
 }
 
+/** Until the encoder has taken the next picture. A timer alone would be slowed down to once a second in a hidden tab. */
+const relief = (encoder: VideoEncoder): Promise<void> =>
+  new Promise((done) => {
+    const go = () => {
+      clearTimeout(timer);
+      encoder.removeEventListener("dequeue", go);
+      done();
+    };
+    const timer = setTimeout(go, 50);
+    encoder.addEventListener("dequeue", go);
+  });
+
 export async function encodeFilm(film: Film): Promise<Blob> {
   const { width, height, fps, container, seconds, canvas, draw, onProgress, signal } = film;
   const config = await configFor(container, film);
@@ -84,7 +96,7 @@ export async function encodeFilm(film: Film): Promise<Blob> {
       // The encoder works beside this loop. Do not run away from it.
       while (encoder.encodeQueueSize > 6 && !failure) {
         signal.throwIfAborted();
-        await new Promise((done) => setTimeout(done, 4));
+        await relief(encoder);
       }
     }
     await encoder.flush();
