@@ -5,9 +5,9 @@ export const guide = {
   steps: [
     "Open a GPS track and check the route and distance.",
     "Pick a visual style, direction and playback duration.",
-    "Preview the replay. Record the video or save a still frame.",
+    "Preview the animation. Record a video or save a still frame.",
   ],
   question: "Can I use a track without altitude data?",
   answer:
-    "Yes. The route uses your coordinates. Elevation details depend on the data in the file.",
+    "Yes. The route follows your GPS coordinates. The elevation profile appears only if every point has elevation data.",
 } as const;

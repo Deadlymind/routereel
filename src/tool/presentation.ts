@@ -31,7 +31,7 @@ export function routeText(lang: string, path: Path, unit: Settings["unit"]) {
   const secondUnit = (["en", "ja", "ko", "zh"].includes(lang) ? "" : " ") + t("s");
   const rightToLeft = rtl();
   const unitDisplay =
-    imperial && ["ja", "ko", "id", "vi"].includes(lang)
+    imperial && ["ja", "ko", "id", "pl", "ru", "uk"].includes(lang)
       ? "long"
       : lang === "ar"
         ? "narrow"

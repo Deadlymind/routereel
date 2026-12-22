@@ -74,7 +74,7 @@ export default function RouteReel() {
     setError("");
     try {
       if (f.size > 25 * 1024 * 1024)
-        throw new ToolError("Use a route file smaller than 25 MB.");
+        throw new ToolError("Choose a route file no larger than 25 MB.");
       const routes = parseSegments(await f.text());
       const selected = largestSegment(routes);
       project(routes[selected]);
@@ -98,7 +98,7 @@ export default function RouteReel() {
     <Studio
       slug="routereel"
       title="Route replay"
-      subtitle="Bring a run, ride or hike to life with a moving trail and elevation profile."
+      subtitle="Replay a run, ride or hike with an animated route and an elevation profile."
       name="routereel"
       badge={sample ? "Demo route" : "Track preview"}
       actions={
@@ -203,17 +203,17 @@ export default function RouteReel() {
             ))}
           </div>
           <p className="cut-small">
-            GPX, KML or GeoJSON · Up to 25 MB. For multiple tracks we use the
-            segment with the most points. The marker moves at a steady distance
-            per second. Contour lines are decorative. Check for private
-            locations before sharing.
+            GPX, KML or GeoJSON · Up to 25 MB. If a file has multiple segments,
+            the one with the most points is selected by default. The marker
+            moves at a constant speed. Contour lines are decorative. Check for
+            private locations before sharing.
           </p>
         </div>
       }
       controls={
         <>
           <section>
-            <h2>Story</h2>
+            <h2>Route details</h2>
             <label className="cut-label">
               Title
               <input
@@ -307,7 +307,7 @@ export default function RouteReel() {
                 checked={look.terrain}
                 onChange={(e) => change({ terrain: e.target.checked })}
               />
-              Contour pattern
+              Contour lines
             </label>
             <label className="cut-check">
               <input

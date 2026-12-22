@@ -67,7 +67,7 @@ export function parseSegments(input: string): GeoPoint[][] {
     read(JSON.parse(text));
   } else {
     if (!text.startsWith("<") || /<!DOCTYPE|<!ENTITY/i.test(text))
-      throw new ToolError("Choose a GPX, KML or GeoJSON line file.");
+      throw new ToolError("Choose a GPX, KML or GeoJSON file with a route.");
     const doc = new DOMParser().parseFromString(text, "application/xml");
     if (doc.getElementsByTagName("parsererror").length)
       throw new ToolError("Could not read this XML file.");

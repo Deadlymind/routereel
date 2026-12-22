@@ -251,7 +251,7 @@ export function Studio({
         const mime = recordingFormat(Boolean(audio));
         if (!mime || !canvas.captureStream)
           throw new ToolError(
-            "Video export needs canvas recording. Try a current Chrome, Edge, Firefox or Safari browser.",
+            "To export video, your browser must support canvas recording. Try a recent version of Chrome, Edge, Firefox or Safari.",
           );
         if (document.fonts.status === "loading") {
           await document.fonts.ready;
@@ -478,7 +478,7 @@ export function Studio({
                   width={w}
                   height={h}
                   translate="no"
-                  aria-label={t(name + " video preview")}
+                  aria-label={t("RouteReel video preview")}
                   style={{
                     touchAction: drag ? "none" : "auto",
                     cursor: drag ? "move" : "default",
@@ -572,7 +572,7 @@ export function Studio({
                 ? t("Reading your file…")
                 : exporting
                   ? t("Keep this tab visible until your video downloads.")
-                  : t("Video records in real time as WebM or MP4, depending on your browser. The camera button saves a PNG.")}
+                  : t("Your browser records video in real time as WebM or MP4. The camera button saves the current frame as a PNG.")}
           </p>
           {timeline && (
             <fieldset className="cut-timeline" disabled={exporting || waiting}>

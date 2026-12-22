@@ -1,8 +1,8 @@
 export const product = {
   name: "RouteReel",
   id: "routereel",
-  headline: "Animate a GPS route and export a replay.",
-  guide: "Load a track, choose how the journey looks and record the animation.",
+  headline: "Turn your GPS route into an animated video.",
+  guide: "Open a GPS track, choose a style and record the animation.",
   url: "https://routereel.deadlymind.com",
   color: "#036e70",
 } as const;
