@@ -46,7 +46,7 @@ export function PhotosPanel({ project, made, edit, picked, busy, onAdd, onPick, 
         <ul ref={list} className="shots">
           {placed.map(({ picture, photo, metres, caption }) => (
             <li key={picture.id} className={picked === picture.id ? "shot picked" : "shot"}>
-              <button type="button" className="shot-view" onClick={() => onPick(picture.id, metres)} aria-label={t("Go to the photo {name}", { name: caption })} disabled={metres === null}>
+              <button type="button" className="shot-view" data-user-content="" onClick={() => onPick(picture.id, metres)} aria-label={t("Go to the photo {name}", { name: caption })} disabled={metres === null}>
                 {photo ? <PhotoView photo={photo} size={144} /> : <span className="photo-view" />}
               </button>
               <div className="shot-words">

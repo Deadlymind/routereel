@@ -14,7 +14,7 @@ import { quiet } from "@/engine/screen";
 import { outline, still, type Surface } from "@/engine/surface";
 import { wordsFor } from "@/engine/words";
 import { t } from "@/i18n";
-import { useScreen, useSeen } from "@/map/use-screen";
+import { captionOf, type Room, useScreen, useSeen } from "@/map/use-screen";
 import { useDark } from "@/ui/awake";
 import { Trail } from "@/ui/controls";
 import { useLocale } from "@/use-locale";
@@ -81,8 +81,9 @@ export function Hidden() {
 
   const across = size.width > 560 ? 2250 : 1750;
   const scale = size.width / across;
-  const show = ({ width, height, dpr }: { width: number; height: number; dpr: number }, over?: (surface: Surface, view: View) => void) =>
-    scene && route && { scene, tick: { ...quiet, metres: route.length }, as: { box: { x: 0, y: 0, width, height }, unit: 0.86 * dpr, at: { ...middle, across } }, marker: false, over };
+  // Both maps keep clear of both captions, or a number could stand on only one of them.
+  const show = ({ width, height, dpr }: Room, over?: (surface: Surface, view: View) => void) =>
+    scene && route && { scene, tick: { ...quiet, metres: route.length }, as: { box: { x: 0, y: 0, width, height }, unit: 0.86 * dpr, at: { ...middle, across }, avoid: [...captionOf(yours.current, dpr), ...captionOf(theirs.current, dpr)] }, marker: false, over };
 
   useScreen(
     yours,

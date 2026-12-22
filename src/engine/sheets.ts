@@ -111,7 +111,7 @@ export const sheets = {
   },
   Lagoon: {
     dark: true,
-    tints: ["#0b3a4a", "#0f4a5b", "#16606f", "#27818a"],
+    tints: ["#0b3a4a", "#0f4a5b", "#16606f", "#237a83"],
     line: "#1d6473",
     heavy: "#3b8c97",
     lit: "#6fbdbf",
@@ -141,6 +141,9 @@ export function blend(from: string, to: string, share: number): string {
   const b = channels(to);
   return `#${a.map((value, index) => Math.round(value + (b[index] - value) * clamp(share)).toString(16).padStart(2, "0")).join("")}`;
 }
+
+/** Heights on the contour lines: quieter than the names, and still to be read on every layer. */
+export const levelInk = (sheet: Sheet): string => blend(sheet.dark ? sheet.lit : sheet.shade, sheet.ink, 0.45);
 
 /** The colour of a layer between the valley (0) and the summits (1). */
 export function tint(sheet: Sheet, share: number): string {

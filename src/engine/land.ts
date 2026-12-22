@@ -225,7 +225,7 @@ function lighting(all: readonly Float32Array[]): { lit: Float32Array[]; shade: F
   return { lit, shade };
 }
 
-/** Straight places on the heavy lines, far enough apart, where the height can be written. */
+/** Straight places on the heavy lines where the height can be written: more than one map needs, because a route or a name may be in the way. */
 function labels(plates: readonly Plate[], grid: Grid, water: number | null, measure: number): Label[] {
   const extent = grid.cell * (grid.size - 1);
   const found: Label[] = [];
@@ -235,7 +235,7 @@ function labels(plates: readonly Plate[], grid: Grid, water: number | null, meas
       const count = ring.length / 2;
       const reach = Math.max(2, Math.round((extent * 0.012) / grid.cell));
       if (count < reach * 10) continue;
-      const shares = Math.min(4, Math.max(1, Math.round((count * grid.cell) / (extent * 0.5))));
+      const shares = Math.min(8, Math.max(1, Math.round((count * grid.cell) / (extent * 0.25))));
       for (let part = 0; part < shares; part += 1) {
         let best = -1;
         let straight = 0.93;
@@ -248,7 +248,7 @@ function labels(plates: readonly Plate[], grid: Grid, water: number | null, meas
           const across = Math.hypot(ring[b * 2] - ring[a * 2], ring[b * 2 + 1] - ring[a * 2 + 1]);
           const along = Math.hypot(x - ring[a * 2], y - ring[a * 2 + 1]) + Math.hypot(ring[b * 2] - x, ring[b * 2 + 1] - y);
           if (across / along <= straight) continue;
-          if (found.some((one) => Math.hypot(one.x - x, one.y - y) < extent * 0.07)) continue;
+          if (found.some((one) => Math.hypot(one.x - x, one.y - y) < extent * 0.035)) continue;
           straight = across / along;
           best = at;
         }

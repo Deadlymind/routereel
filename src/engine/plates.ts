@@ -86,7 +86,7 @@ export class LandPlates {
   private make(scene: Scene, view: View, unit: number, width: number, height: number): Plate {
     const { canvas, brush } = makeCanvas(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
     const { land, sheet, look } = scene;
-    return { view, canvas, work: landSteps(new CanvasSurface(brush, this.family), land, view, sheet, { unit, lines: look.lines, heights: true }), share: 0, done: false };
+    return { view, canvas, work: landSteps(new CanvasSurface(brush, this.family), land, view, sheet, { unit, lines: look.lines }), share: 0, done: false };
   }
 
   /** Says what will be needed. Nothing is drawn yet, and nothing at all when it is the same as before. */

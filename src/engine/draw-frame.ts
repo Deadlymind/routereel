@@ -5,9 +5,10 @@ import { aim, type Box, onScreen, type View } from "./camera";
 import type { Tick } from "./clock";
 import { converter, type Measure } from "./colour";
 import { drawLand } from "./draw-land";
+import { drawLevels, type Level, levelsFor } from "./draw-levels";
 import { aside, type Card, drawPins, drawPrint, overlap, placeCard, type Room, type Shown, shownAt } from "./draw-photos";
 import { type Cover, drawMarker, drawMarks, drawRoute, drawSigns, placeNames, type Side } from "./draw-route";
-import { clamp, metresPerFoot, mix, soft } from "./numbers";
+import { clamp, metresPerFoot, mix, once, soft } from "./numbers";
 import { type Standing, standing } from "./race";
 import { momentAt, type Route } from "./route";
 import { type Figure, type Scene, spotOn, viewAt, wholeView } from "./scene";
@@ -338,6 +339,8 @@ export type Prepared = {
   readonly whole: View;
   /** What stands at the top. Names that come too close to it fade out. */
   readonly heads?: Heads;
+  /** The heights that can be read on the contour lines. Not worked out before somebody asks: there is no time for it while the map is being turned. */
+  readonly levels: () => readonly Level[];
   /** Where the names stand, one for every sign. */
   readonly sides: readonly (Side | null)[];
   /** Where each photo comes to stand while the marker waits. */
@@ -360,7 +363,8 @@ export function prepareFrame(surface: Surface, scene: Scene): Prepared {
     const view = viewAt(scene, layout.free, { metres: print.metres, close: 1 }, whole);
     return placeCard(print, view, way.map((place) => onScreen(view, place)), room, scene.look.camera === "follow");
   });
-  return { layout, whole, heads, cards, sides: placeNames(surface, scene, whole, layout, [head, band]) };
+  const sides = placeNames(surface, scene, whole, layout, [head, band]);
+  return { layout, whole, heads, cards, sides, levels: once(() => levelsFor(surface, scene, whole, layout, sides, [...boxesOf(heads), band])) };
 }
 
 /** The view of one moment. The camera follows the marker, and glides aside for a photo. */
@@ -385,7 +389,8 @@ export function prepareBare(surface: Surface, scene: Scene, { box: free, unit, a
   const whole = at ? aim(scene.pose, free.width / at.across, { x: at.x, y: at.y, z: scene.pose.base }, free.x + free.width / 2, free.y + free.height / 2) : wholeView(scene, free);
   const { height } = surface;
   const layout: Layout = { unit, letters: 1, free, margin: 0, peak: height, foot: height, numbers: height, figures: [] };
-  return { layout, whole, sides: placeNames(surface, scene, whole, layout, avoid, true, before) };
+  const sides = placeNames(surface, scene, whole, layout, avoid, true, before);
+  return { layout, whole, sides, levels: once(() => levelsFor(surface, scene, whole, layout, sides, avoid)) };
 }
 
 const raceAt = ({ route, rival }: Scene, metres: number): Standing | null => rival && standing(route, rival.route, metres);
@@ -399,6 +404,8 @@ export type Frame = {
   readonly focus?: number | null;
   /** False for a picture of the finished route. */
   readonly marker?: boolean;
+  /** The map is being turned. Its small print comes back when it rests. */
+  readonly moving?: boolean;
 };
 
 /** The land with everything that lies on it. Returns the view it was drawn with. */
@@ -408,12 +415,13 @@ export function drawMap(surface: Surface, frame: Frame): View {
   return view;
 }
 
-function paintMap(surface: Surface, { scene, tick, prepared, paintLand, focus = null, marker = true }: Frame, view: View, covers: readonly Cover[]): void {
-  const { layout, sides } = prepared;
+function paintMap(surface: Surface, { scene, tick, prepared, paintLand, focus = null, marker = true, moving = false }: Frame, view: View, covers: readonly Cover[]): void {
+  const { layout, sides, levels } = prepared;
   const { unit } = layout;
   const { look, sheet } = scene;
   if (paintLand) paintLand(surface, view);
-  else drawLand(surface, scene.land, view, sheet, { unit, lines: look.lines, heights: look.lines });
+  else drawLand(surface, scene.land, view, sheet, { unit, lines: look.lines });
+  if (!moving) drawLevels(surface, scene, view, unit, levels(), tick.close, covers);
   const race = raceAt(scene, tick.metres);
   drawRoute(surface, scene, view, tick.metres, unit, race?.metres, focus);
   if (look.marks) drawMarks(surface, scene, view, unit);

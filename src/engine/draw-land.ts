@@ -1,6 +1,6 @@
 // Draws the land: a hiking map from above, a relief of paper layers at an angle.
-import { onScreen, plane, type View } from "./camera";
-import { type Label, type Land, heightAt } from "./land";
+import { plane, type View } from "./camera";
+import type { Land } from "./land";
 import { clamp, roundStep } from "./numbers";
 import { blend, type Sheet, tint } from "./sheets";
 import { type Outline, outline, place, polygon, still, type Surface } from "./surface";
@@ -9,8 +9,6 @@ type LandLook = {
   /** One for a picture 1000 pixels across its shorter side. */
   readonly unit: number;
   readonly lines: boolean;
-  /** Whether heights are written on the contour lines. */
-  readonly heights: boolean;
   /** Fewer points and no fine lines, for a map that is being turned. */
   readonly quick?: boolean;
 };
@@ -35,17 +33,6 @@ function drawSquares(surface: Surface, view: View, sheet: Sheet, unit: number): 
   surface.stroke(outline(lines, false), still, { colour: sheet.line, width: 1.4 * unit });
 }
 
-/** Whether higher land stands between a place and somebody looking at it. */
-function covered(land: Land, view: View, { x, y, height }: Label): boolean {
-  const sin = Math.sin(view.tilt);
-  if (sin < 0.02) return false;
-  const rise = Math.cos(view.tilt) / (sin * view.lift);
-  for (let away = land.grid.cell * 2; height + away * rise < land.high; away += land.grid.cell) {
-    if (heightAt(land.grid, x + Math.sin(view.turn) * away, y + Math.cos(view.turn) * away) > height + away * rise + land.step * 0.4) return true;
-  }
-  return false;
-}
-
 const coarse = new WeakMap<Outline, Outline>();
 /** The same shape through every third point. */
 function simple(shape: Outline): Outline {
@@ -66,7 +53,7 @@ function simple(shape: Outline): Outline {
 }
 
 /** Draws layer after layer, and lets others work in between. */
-export function* landSteps(surface: Surface, land: Land | null, view: View, sheet: Sheet, { unit, lines, heights, quick = false }: LandLook): Generator<number> {
+export function* landSteps(surface: Surface, land: Land | null, view: View, sheet: Sheet, { unit, lines, quick = false }: LandLook): Generator<number> {
   surface.fill(everything(surface), still, sheet.tints[0]);
   if (!lines) return;
   if (!land) {
@@ -129,18 +116,6 @@ export function* landSteps(surface: Surface, land: Land | null, view: View, shee
       yield index / land.plates.length;
     }
     if (!dry) flood();
-  }
-  if (!heights) return;
-  for (const label of land.labels) {
-    const matrix = plane(view, label.height);
-    const [x, y] = onScreen(view, { x: label.x, y: label.y, z: label.height });
-    if (x < 0 || y < 0 || x > surface.width || y > surface.height || covered(land, view, label)) continue;
-    let angle = Math.atan2(matrix[1] * label.dx + matrix[3] * label.dy, matrix[0] * label.dx + matrix[2] * label.dy);
-    // Never upside down.
-    if (angle > Math.PI / 2) angle -= Math.PI;
-    if (angle < -Math.PI / 2) angle += Math.PI;
-    const size = 13 * unit;
-    surface.text(label.written, x - Math.sin(angle) * size * -0.34, y + Math.cos(angle) * size * 0.34, { size, weight: 650, colour: sheet.shade, align: "center", halo: colour(label.height), haloWidth: size * 0.5, turn: angle, tabular: true });
   }
 }
 

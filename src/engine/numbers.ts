@@ -13,6 +13,15 @@ export const soft = (share: number): number => {
 };
 export const softBetween = (from: number, to: number, value: number): number => soft((value - from) / (to - from || 1e-9));
 
+/** Works something out when it is first wanted, and only then. */
+export function once<T>(make: () => T): () => T {
+  let made: { readonly value: T } | null = null;
+  return () => {
+    made ??= { value: make() };
+    return made.value;
+  };
+}
+
 /** The next round step at or above a number: 1, 2, 5, 10, 20, 25, 50 and so on. */
 export function roundStep(value: number, steps: readonly number[] = [1, 2, 2.5, 5, 10]): number {
   const power = 10 ** Math.floor(Math.log10(Math.max(1e-9, value)));

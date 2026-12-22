@@ -8,7 +8,13 @@ import type { Print, Scene } from "./scene";
 import { outline, polygon, still, type Surface } from "./surface";
 
 /** The small print of a photo, in units: how large it is and how high it floats above its place. */
-export const pin = { size: 52, lift: 12 };
+const pin = { size: 52, lift: 12 };
+/** The room it takes on the picture, with a rim around it that nothing should come into. */
+export function pinBox(view: View, print: Print, unit: number, rim = 4): Box {
+  const [x, y] = onScreen(view, print);
+  const size = (pin.size + rim * 2) * unit;
+  return { x: x - size / 2, y: y - (pin.size + pin.lift + rim) * unit, width: size, height: size };
+}
 
 export const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 

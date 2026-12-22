@@ -1,6 +1,6 @@
 // Draws what lies on the land: the way, its marks and names, and the marker.
 import { type Box, onScreen, type View } from "./camera";
-import { pin } from "./draw-photos";
+import { pinBox } from "./draw-photos";
 import { farOf, soft } from "./numbers";
 import { type Scene, type Sign, spotOn, stretches, type Trace } from "./scene";
 import { blend } from "./sheets";
@@ -108,9 +108,10 @@ type Stand = keyof typeof stands;
 export type Side = Stand | "on";
 
 /** How large names are: small prints are held in the hand, films are watched on phones. */
-type Lettering = { readonly unit: number; readonly letters: number };
+export type Lettering = { readonly unit: number; readonly letters: number };
 
-function nameBox(surface: Surface, { words }: Scene, sign: Sign, view: View, { unit, letters }: Lettering, side: Side) {
+/** Where a name stands with its symbol, and how much room it takes. */
+export function nameBox(surface: Surface, { words }: Scene, sign: Sign, view: View, { unit, letters }: Lettering, side: Side) {
   const [x, y] = onScreen(view, sign);
   const water = sign.kind === "water";
   const size = (water ? 25 : 23) * unit * letters;
@@ -141,10 +142,7 @@ export function placeNames(surface: Surface, scene: Scene, view: View, lettering
   const [middle] = onScreen(view, { x: rail.x.reduce((sum, x) => sum + x, 0) / rail.x.length, y: 0, z: scene.pose.base });
   const way = signs.length ? Array.from({ length: 240 }, (_, index) => onScreen(view, spotOn(route, land, (route.length * index) / 239))) : [];
   const symbols = signs.map((sign) => onScreen(view, sign));
-  const pins = scene.prints.map((print): Box => {
-    const [x, y] = onScreen(view, print);
-    return { x: x - (pin.size / 2 + 4) * unit, y: y - (pin.size + pin.lift + 4) * unit, width: (pin.size + 8) * unit, height: (pin.size + 8) * unit };
-  });
+  const pins = scene.prints.map((print) => pinBox(view, print, unit));
   const taken: Box[] = [];
   const rim = 5 * unit;
   const inset = edge * unit;

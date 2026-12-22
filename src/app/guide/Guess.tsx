@@ -11,7 +11,7 @@ import { outline, still, type Surface } from "@/engine/surface";
 import { wordsFor } from "@/engine/words";
 import { t } from "@/i18n";
 import { sampleRoute } from "@/map/sample-scene";
-import { type Room, useScreen, useSeen } from "@/map/use-screen";
+import { captionOf, type Room, useScreen, useSeen } from "@/map/use-screen";
 import { useDark } from "@/ui/awake";
 import { useLocale } from "@/use-locale";
 
@@ -52,17 +52,17 @@ export function Guess() {
     return [makeScene({ route, land: null, look: { ...look, lines: false }, signs, words }), makeScene({ route, land, look, signs, words })];
   }, [route, land, dark, words]);
 
-  const show = (scene: typeof bare, { width, height, dpr }: Room, over?: (surface: Surface, view: View) => void) => ({
+  const show = (scene: typeof bare, canvas: HTMLCanvasElement | null, { width, height, dpr }: Room, over?: (surface: Surface, view: View) => void) => ({
     scene,
     tick: { ...quiet, metres: route.length },
-    as: { box: { x: width * 0.13, y: height * 0.17, width: width * 0.74, height: height * 0.62 }, unit: 0.86 * dpr },
+    as: { box: { x: width * 0.13, y: height * 0.17, width: width * 0.74, height: height * 0.62 }, unit: 0.86 * dpr, avoid: captionOf(canvas, dpr) },
     marker: false,
     over,
   });
   useScreen(
     known,
     (room) =>
-      show(bare, room, (surface, view) => {
+      show(bare, known.current, room, (surface, view) => {
         // A post for every few metres, from the way down to the floor. Between them there is nothing.
         const unit = 0.86 * room.dpr;
         const floor = (route.low ?? 0) - 40;
@@ -81,7 +81,7 @@ export function Guess() {
       }),
     { active: near },
   );
-  useScreen(made, (room) => land && show(full, room), { active: near });
+  useScreen(made, (room) => land && show(full, made.current, room), { active: near });
 
   return (
     <section className="guess">

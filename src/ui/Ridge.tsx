@@ -41,6 +41,8 @@ export function Ridge({ heights, at, onSeek, onGrab, onToggle, label, valueText,
     <div
       ref={self}
       className="ridge"
+      // Its name and its value arrive in the language of the visitor.
+      data-user-content=""
       role="slider"
       tabIndex={0}
       aria-label={label}

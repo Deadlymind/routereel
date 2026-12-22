@@ -4,9 +4,10 @@ import { t } from "@/i18n";
 import { type Box, onScreen, type View } from "./camera";
 import type { Tick } from "./clock";
 import { type Block, drawLegend, drawMap, drawRunners, halved, legendSize, type Prepared, ridgeCurve, ridgeLine, ridgeScale, meanOf, type Runner } from "./draw-frame";
-import { overlap, pin } from "./draw-photos";
+import { levelsFor } from "./draw-levels";
+import { overlap, pinBox } from "./draw-photos";
 import { placeNames } from "./draw-route";
-import { farOf, metresPerFoot, mix } from "./numbers";
+import { farOf, metresPerFoot, mix, once } from "./numbers";
 import { type Scene, spotOn, wholeView } from "./scene";
 import { outline, polygon, still, type Surface } from "./surface";
 import type { Reading } from "./words";
@@ -142,9 +143,8 @@ export function planPoster(surface: Surface, scene: Scene): PosterPlan {
   let whole = wholeView(scene, free);
   const covered = () =>
     scene.prints.some((print) => {
-      const [x, y] = onScreen(whole, print);
-      const size = (pin.size + 14) * unit;
-      return heads.some((head) => overlap(head, { x: x - size / 2, y: y - (pin.size + pin.lift + 10) * unit, width: size, height: size }));
+      const box = pinBox(whole, print, unit, 9);
+      return heads.some((head) => overlap(head, box));
     });
   const clear = () => {
     for (let index = 0; index <= 160; index += 1) {
@@ -173,8 +173,9 @@ export function planPoster(surface: Surface, scene: Scene): PosterPlan {
   const at = metres > 0 ? places.find(({ x, y }) => vacant(x, y)) : undefined;
   const bar = at ? { ...at, metres, text } : null;
   const barBox: Box[] = bar ? [{ x: bar.x - 20 * unit, y: bar.y - 44 * unit, width: long + 40 * unit, height: 80 * unit }] : [];
-  const sides = placeNames(surface, scene, whole, { unit, letters: 1 }, [{ x: 0, y: 0, width, height: start - 12 * unit }, { x: 0, y: mix(foot, peak, 0.8), width, height }, ...barBox]);
-  return { layout: { unit, letters: 1, margin, free, foot, peak, numbers: bottom, figures: [] }, whole, sides, title, titleAt, noteAt, note, totals, columns, row: rowOf(surface, totals, columns, numbersRoom, unit), numbersFrom: lying ? width - margin - numbersRoom : margin, numbersRoom, bar, race };
+  const lower: Box = { x: 0, y: mix(foot, peak, 0.8), width, height };
+  const sides = placeNames(surface, scene, whole, { unit, letters: 1 }, [{ x: 0, y: 0, width, height: start - 12 * unit }, lower, ...barBox]);
+  return { layout: { unit, letters: 1, margin, free, foot, peak, numbers: bottom, figures: [] }, whole, sides, levels: once(() => levelsFor(surface, scene, whole, { unit, letters: 1 }, sides, [...heads, lower, ...barBox])), title, titleAt, noteAt, note, totals, columns, row: rowOf(surface, totals, columns, numbersRoom, unit), numbersFrom: lying ? width - margin - numbersRoom : margin, numbersRoom, bar, race };
 }
 
 const done = (route: Scene["route"]): Tick => ({ metres: route.length, pause: null, close: 0, finish: 1, begin: 1 });

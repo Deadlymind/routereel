@@ -1,5 +1,6 @@
 "use client";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import type { Box } from "@/engine/camera";
 import { Screen, type Showing } from "@/engine/screen";
 import { useLocale } from "@/use-locale";
 import { fontsReady, mapFamily } from "./fonts";
@@ -40,6 +41,15 @@ function useMapFonts(): boolean {
 }
 
 export type Room = { readonly width: number; readonly height: number; readonly dpr: number };
+
+/** Where the caption lies on a map, in the pixels of the map. Nothing that is to be read should be drawn there. */
+export function captionOf(canvas: HTMLCanvasElement | null, dpr: number): Box[] {
+  const caption = canvas?.parentElement?.querySelector("figcaption");
+  if (!canvas || !caption) return [];
+  const around = canvas.getBoundingClientRect();
+  const { left, top, width, height } = caption.getBoundingClientRect();
+  return [{ x: (left - around.left) * dpr, y: (top - around.top) * dpr, width: width * dpr, height: height * dpr }];
+}
 
 /**
  * Binds a canvas to a scene. `fixed` is the number of pixels of a picture with

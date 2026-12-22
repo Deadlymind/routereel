@@ -72,6 +72,7 @@ export function Timeline({ route, clock, tick, seconds, playing, words, placed, 
                 key={picture.id}
                 type="button"
                 className="post"
+                data-user-content=""
                 aria-pressed={picked === picture.id}
                 aria-label={t("Photo {name} at {place}", { name: caption, place: words.join(words.distance(metres)) })}
                 style={{ "--share": `${share * 100}%`, "--high": ridgeAt(heights, share) } as React.CSSProperties}

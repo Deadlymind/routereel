@@ -110,14 +110,14 @@ export class Screen {
       const height = Math.max(1, Math.round(surface.height * share));
       if (!this.sketch || this.sketch.canvas.width !== width || this.sketch.canvas.height !== height) this.sketch = makeCanvas(width, height);
       const small = new CanvasSurface(this.sketch.brush, this.family);
-      const steps = landSteps(small, scene.land, { ...view, scale: view.scale * share, left: view.left * share, top: view.top * share }, scene.sheet, { unit: layout.unit * share, lines: scene.look.lines, heights: false, quick: true });
+      const steps = landSteps(small, scene.land, { ...view, scale: view.scale * share, left: view.left * share, top: view.top * share }, scene.sheet, { unit: layout.unit * share, lines: scene.look.lines, quick: true });
       while (!steps.next().done);
       brush.imageSmoothingQuality = "medium";
       brush.drawImage(this.sketch.canvas, 0, 0, surface.width, surface.height);
     };
     if (as === "poster") drawPoster(surface, { scene, plan: prepared as PosterPlan, paintLand, focus });
     else {
-      const frame = { scene, tick, prepared, paintLand, focus, marker };
+      const frame = { scene, tick, prepared, paintLand, focus, marker, moving };
       if (as === "film") drawFrame(surface, frame);
       else {
         const view = drawMap(surface, frame);
