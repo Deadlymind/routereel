@@ -20,6 +20,24 @@ async function rested(page: Page): Promise<void> {
   await expect(main(page)).toBeEnabled({ timeout: 20_000 });
   await expect(ridge(page)).toHaveAttribute("aria-valuenow", "36", { timeout: 20_000 });
 }
+/** From the next page on, writes down which work and which shape can be seen, from the first frame. */
+async function noteOpenings(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const openings: string[] = [];
+    Object.assign(window, { openings });
+    const look = () => {
+      const name = document.querySelector(".bar-name strong");
+      const picture = document.querySelector(".stage-picture")?.getBoundingClientRect();
+      if (name && picture?.width && getComputedStyle(name).visibility === "visible") {
+        const now = `${name.textContent} ${picture.width < 100 ? "tiny" : (picture.width / picture.height).toFixed(2)}`;
+        if (now !== openings.at(-1)) openings.push(now);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+}
+const openings = (page: Page) => page.evaluate(() => (window as unknown as { openings: string[] }).openings);
 async function choose(page: Page, button: Locator, ...files: Sample[]): Promise<void> {
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button.click()]);
   await chooser.setFiles(files);
@@ -535,9 +553,12 @@ test.describe("the editor", () => {
     await page.getByRole("combobox", { name: "Size" }).selectOption("1440p");
     // It says so only once it is true.
     await expect(page.getByText("Kept in this browser")).toBeVisible();
+    await noteOpenings(page);
     await page.reload();
     await rested(page);
     await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
+    // Not even for a moment the sample, another shape, or a picture without a size.
+    expect(await openings(page)).toEqual(["over-the-hill 1.00"]);
     await expect(page.getByRole("radio", { name: "1:1, square" })).toBeChecked();
     await expect(page.getByRole("combobox", { name: "Size" })).toHaveValue("1440p");
     await tab(page, "Text").click();
@@ -547,6 +568,7 @@ test.describe("the editor", () => {
     await settle(page);
     await page.getByRole("button", { name: "Open this route in the editor" }).click();
     await expect(page.locator(".bar-name strong")).toHaveText("Sample trail", { timeout: 20_000 });
+    expect((await openings(page)).map((one) => one.replace(/ \S+$/, ""))).toEqual(["Sample trail"]);
     await page.getByRole("button", { name: "Back to it" }).click();
     await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
   });

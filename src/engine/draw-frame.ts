@@ -1,7 +1,7 @@
 // One picture of the film: land, way, photos, and on top the title, the legend
 // and the profile with the numbers in it.
 import { t } from "@/i18n";
-import { aim, type Box, onScreen, type View } from "./camera";
+import { aim, around, type Box, onScreen, type View } from "./camera";
 import type { Tick } from "./clock";
 import { converter, type Measure } from "./colour";
 import { drawLand } from "./draw-land";
@@ -81,8 +81,9 @@ function titleBlock(surface: Surface, text: string, room: number, unit: number):
 
 const isWide = ({ width, height }: Pick<Surface, "width" | "height">) => width > height * 1.2;
 
-/** What stands at the top: the title, and beside it or below it the legend and who leads the race. */
-type Heads = { readonly title?: Box; readonly legend?: Box; readonly race?: Box };
+/** What stands at the top: the title, line by line and with the one below it, and beside it or below it the legend and who leads the race. */
+type Heads = { readonly title?: readonly Box[]; readonly legend?: Box; readonly race?: Box };
+const boxesOf = ({ title = [], legend, race }: Heads): Box[] => [...title, legend, race].filter((box) => box !== undefined);
 
 /** How large the legend is. On a wide picture it stands in a corner, else it goes from margin to margin. */
 export const legendSize = { wide: 400, tall: 88 };
@@ -95,13 +96,14 @@ function headsOf(surface: Surface, scene: Scene, unit: number, margin: number): 
   const { note, words, look, scale, rival } = scene;
   const wide = isWide(surface);
   const { lines, size } = titleOf(surface, scene, unit, margin);
-  const small = note.trim() ? 44 * unit : 0;
-  let title: Box | undefined;
-  if (lines.length || small) {
-    const width = Math.max(...lines.map((line) => surface.measure(line, size, 800)), small ? surface.measure(note.trim(), 31 * unit, 560) : 0);
-    title = { x: words.rtl ? surface.width - margin - width : margin, y: margin, width, height: lines.length * size * 1.02 + small };
-  }
-  let y = wide ? margin : (title ? title.y + title.height : margin) + 22 * unit;
+  const rows = lines.map((line) => ({ width: surface.measure(line, size, 800), height: size * 1.02 }));
+  if (note.trim()) rows.push({ width: surface.measure(note.trim(), 31 * unit, 560), height: 44 * unit });
+  let below = margin;
+  const title = rows.map(({ width, height }): Box => {
+    below += height;
+    return { x: words.rtl ? surface.width - margin - width : margin, y: below - height, width, height };
+  });
+  let y = wide ? margin : below + 22 * unit;
   const beside = (width: number, height: number): Box => ({ x: wide !== words.rtl ? surface.width - margin - width : margin, y, width, height });
   const legend = scale && look.legend ? beside(wide ? legendSize.wide * unit : surface.width - margin * 2, legendSize.tall * unit) : undefined;
   if (legend) y += legend.height + 12 * unit;
@@ -124,7 +126,7 @@ function layoutOf(surface: Surface, scene: Scene): Layout {
   const foot = figures.length ? numbers - 104 * unit : height - (tall ? 150 : 40) * unit;
   const peak = profile ? foot - (wide ? 128 : tall ? 190 : 150) * unit : foot;
   const heads = headsOf(surface, scene, unit, margin);
-  const top = Math.max(margin, ...(wide ? [heads.title] : [heads.title, heads.legend, heads.race]).map((head) => (head ? head.y + head.height + 26 * unit : 0)));
+  const top = Math.max(margin, ...boxesOf(wide ? { title: heads.title } : heads).map((head) => head.y + head.height + 26 * unit));
   const lower = profile ? mix(foot, peak, 0.85) - 20 * unit : figures.length ? foot - 12 * unit : height - margin;
   return { unit, letters: wide ? 1.1 : 1.2, margin, free: { x: margin + 14 * unit, y: top, width: width - margin * 2 - 28 * unit, height: Math.max(height * 0.2, lower - top) }, foot, peak, numbers, figures };
 }
@@ -346,15 +348,15 @@ export type Prepared = {
   /** Where each photo comes to stand while the marker waits. */
   readonly cards?: readonly (Card | null)[];
 };
-const boxesOf = ({ title, legend, race }: Heads): Box[] => [title, legend, race].filter((box) => box !== undefined);
+/** The name of a place stays away from the title and what stands beside it. In the same line it would look like a part of it. */
+export const clearOf = (heads: readonly Box[], unit: number): Box[] => heads.map((box) => around(box, 30 * unit, 7 * unit));
 /** Photos may be anywhere between the margins and above the profile. */
 const roomOf = (surface: Surface, { unit, margin, peak }: Layout, heads: Heads = {}): Room => ({ unit, wide: isWide(surface), heads: boxesOf(heads), box: { x: margin, y: margin, width: surface.width - margin * 2, height: Math.max(surface.height * 0.3, peak - margin * 1.4) } });
 
 export function prepareFrame(surface: Surface, scene: Scene): Prepared {
   const layout = layoutOf(surface, scene);
   const whole = wholeView(scene, layout.free);
-  // The title and what stands beside it. Below the free part begins the profile.
-  const head: Box = { x: 0, y: 0, width: surface.width, height: Math.max(0, layout.free.y - 12 * layout.unit) };
+  // Here begins the profile.
   const band: Box = { x: 0, y: layout.peak, width: surface.width, height: surface.height };
   const heads = headsOf(surface, scene, layout.unit, layout.margin);
   const room = roomOf(surface, layout, heads);
@@ -363,7 +365,7 @@ export function prepareFrame(surface: Surface, scene: Scene): Prepared {
     const view = viewAt(scene, layout.free, { metres: print.metres, close: 1 }, whole);
     return placeCard(print, view, way.map((place) => onScreen(view, place)), room, scene.look.camera === "follow");
   });
-  const sides = placeNames(surface, scene, whole, layout, [head, band]);
+  const sides = placeNames(surface, scene, whole, layout, [...clearOf(boxesOf(heads), layout.unit), band]);
   return { layout, whole, heads, cards, sides, levels: once(() => levelsFor(surface, scene, whole, layout, sides, [...boxesOf(heads), band])) };
 }
 

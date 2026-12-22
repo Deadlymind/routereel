@@ -72,6 +72,8 @@ export function Stage({ scene, tick, as, ratio, focus, label, onTurn, onWalk, ch
       <canvas
         ref={canvas}
         className="stage-picture"
+        // Its size is not known before the room has been measured.
+        hidden={!room.width}
         style={{ width, height }}
         role="img"
         aria-label={label}

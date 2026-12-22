@@ -3,7 +3,7 @@
 import { t } from "@/i18n";
 import { type Box, onScreen, type View } from "./camera";
 import type { Tick } from "./clock";
-import { type Block, drawLegend, drawMap, drawRunners, halved, legendSize, type Prepared, ridgeCurve, ridgeLine, ridgeScale, meanOf, type Runner } from "./draw-frame";
+import { type Block, clearOf, drawLegend, drawMap, drawRunners, halved, legendSize, type Prepared, ridgeCurve, ridgeLine, ridgeScale, meanOf, type Runner } from "./draw-frame";
 import { levelsFor } from "./draw-levels";
 import { overlap, pinBox } from "./draw-photos";
 import { placeNames } from "./draw-route";
@@ -174,7 +174,7 @@ export function planPoster(surface: Surface, scene: Scene): PosterPlan {
   const bar = at ? { ...at, metres, text } : null;
   const barBox: Box[] = bar ? [{ x: bar.x - 20 * unit, y: bar.y - 44 * unit, width: long + 40 * unit, height: 80 * unit }] : [];
   const lower: Box = { x: 0, y: mix(foot, peak, 0.8), width, height };
-  const sides = placeNames(surface, scene, whole, { unit, letters: 1 }, [{ x: 0, y: 0, width, height: start - 12 * unit }, lower, ...barBox]);
+  const sides = placeNames(surface, scene, whole, { unit, letters: 1 }, [...clearOf(heads, unit), lower, ...barBox]);
   return { layout: { unit, letters: 1, margin, free, foot, peak, numbers: bottom, figures: [] }, whole, sides, levels: once(() => levelsFor(surface, scene, whole, { unit, letters: 1 }, sides, [...heads, lower, ...barBox])), title, titleAt, noteAt, note, totals, columns, row: rowOf(surface, totals, columns, numbersRoom, unit), numbersFrom: lying ? width - margin - numbersRoom : margin, numbersRoom, bar, race };
 }
 

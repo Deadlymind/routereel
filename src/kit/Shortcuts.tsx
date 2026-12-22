@@ -1,7 +1,7 @@
 "use client";
 import { X } from "lucide-react";
 import { t } from "../i18n";
-import { keysOf, type Listed, useCommandList } from "./commands";
+import { keysOf, type Listed, useKeyList } from "./commands";
 import { useKitText } from "./i18n";
 import { Keys } from "./Palette";
 import { Sheet, showPanel } from "./panels";
@@ -13,7 +13,7 @@ function Contents() {
     { id: "k-shortcuts", title: k("Show this list"), group: k("Everywhere"), keys: "?" },
   ];
   // Commands without a title are the kit's own two, listed under "Everywhere".
-  const list = useCommandList().filter((command) => command.title && keysOf(command).length);
+  const list = useKeyList().filter((command) => command.title && keysOf(command).length);
   const sections = new Map<string, Listed[]>();
   for (const command of list) {
     const group = command.group ? t(command.group) : k("In this app");

@@ -1,6 +1,6 @@
 // The heights on the contour lines. They are writing and not land: which of
 // them can be read depends on the way, the names and the edge of the picture.
-import { type Box, onScreen, plane, type View } from "./camera";
+import { around, type Box, onScreen, plane, type View } from "./camera";
 import { overlap, pinBox } from "./draw-photos";
 import { type Cover, type Lettering, nameBox, type Side } from "./draw-route";
 import type { Label } from "./land";
@@ -56,7 +56,7 @@ function readable(surface: Surface, scene: Scene, view: View, lettering: Letteri
   const rim = levelSize * unit;
   const taken = prints.map((print) => pinBox(view, print, unit));
   // At the end of a line of text a number would read like its next word.
-  for (const { x, y, width, height } of covers ?? []) taken.push({ x: x - rim * 2.5, y: y - rim, width: width + rim * 5, height: height + rim * 2 });
+  for (const box of covers ?? []) taken.push(around(box, rim * 2.5, rim));
   if (look.places) {
     signs.forEach((sign, index) => {
       const side = sides[index];

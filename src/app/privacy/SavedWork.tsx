@@ -30,7 +30,12 @@ export function SavedWork() {
   }, []);
 
   const clear = async (kept: Kept) => {
-    await forgetWork().catch(() => undefined);
+    try {
+      await forgetWork();
+    } catch {
+      toast.error(t("The saved work could not be cleared. Try again, or delete the data of this site in the settings of your browser."));
+      return;
+    }
     setState({ kind: "nothing" });
     toast.success(t("The saved work is gone."), {
       action: {

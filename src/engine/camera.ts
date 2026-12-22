@@ -20,6 +20,8 @@ export type View = {
   readonly top: number;
 };
 export type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+/** The box with so much room around it. */
+export const around = ({ x, y, width, height }: Box, beside: number, above = beside): Box => ({ x: x - beside, y: y - above, width: width + beside * 2, height: height + above * 2 });
 export type Place = { readonly x: number; readonly y: number; readonly z: number };
 
 type Pose = Pick<View, "tilt" | "turn" | "lift" | "base">;

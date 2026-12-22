@@ -44,6 +44,9 @@ const patched = <T extends object>(now: T, patch: Partial<T>): T => ((Object.key
 /** Where the marker comes to rest after a route was opened: far enough that there is something to see. */
 const rest = 0.36;
 
+/** Stands on the desk until there is something to show. */
+export const Unfolding = () => <p className="stage-wait">Unfolding the map…</p>;
+
 export function Editor() {
   const lang = useLocale();
   const still = useStill();
@@ -255,12 +258,15 @@ export function Editor() {
 
   // What the home page handed over. It comes on top of the last work, so that can be brought back.
   const entered = useRef(false);
+  /** Until both have been read, the sample stands where the visitor's own work belongs. Nobody should see that. */
+  const [opening, setOpening] = useState(true);
   useEffect(() => {
     if (!draft.ready || entered.current) return;
     entered.current = true;
     takeEntry()
       .catch(() => null)
       .then((entry) => {
+        setOpening(false);
         gate.open();
         if (entry?.kind === "file") void takeFiles([entry.file]);
         if (entry?.kind !== "sample") return;
@@ -373,8 +379,9 @@ export function Editor() {
   const now = route ? momentAt(route, player.tick.metres) : null;
 
   return (
-    <div className="editor" data-as={project.as} style={{ "--ratio": ratioOf(project) } as React.CSSProperties}>
+    <div className="editor" data-as={project.as} data-opening={opening || undefined} style={{ "--ratio": ratioOf(project) } as React.CSSProperties}>
       <h1 className="away">Editor</h1>
+      {opening && <Unfolding />}
       {intake.field}
       <input
         ref={photoField}

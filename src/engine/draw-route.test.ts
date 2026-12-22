@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { type Box, onScreen } from "./camera";
-import { drawMap, prepareBare, prepareFrame } from "./draw-frame";
+import { drawMap, type Prepared, prepareBare, prepareFrame } from "./draw-frame";
+import { planPoster } from "./draw-poster";
 import { nameBox } from "./draw-route";
 import { projection } from "./geo";
 import { cut } from "./land";
 import { prepare, type Route } from "./route";
 import { lakeLevel, sampleMiddle, sampleStops, sampleTrack } from "./sample";
 import { sampleGrid } from "./sample-land";
-import { makeScene, signsFor, spotOn, startLook } from "./scene";
+import { makeScene, type Scene, signsFor, spotOn, startLook } from "./scene";
 import type { Surface } from "./surface";
 import { SvgSurface } from "./svg";
 import type { Track } from "./track";
@@ -60,25 +61,48 @@ describe("distance marks", () => {
   });
 });
 
-describe("names on a narrow map", () => {
-  it("leave the coloured line free where they can", () => {
-    // The map of the front page on a phone, whose line shows how steep it was.
+/** How deep the way runs into the letters of the names, in units. Below nought it stays clear of all of them. */
+function deepest(surface: Surface, scene: Scene, { layout, whole, sides }: Pick<Prepared, "layout" | "whole" | "sides">) {
+  const { unit } = layout;
+  const lines = signs.flatMap((sign, index): Box[] => {
+    const side = sides[index];
+    if (!side || side === "on") return [];
+    const { left, top, wide, tall, size, widths, align } = nameBox(surface, scene, sign, whole, layout, side);
+    // The summits have their height in a second line, which is shorter.
+    const room = { left: 0, center: 0.5, right: 1 }[align];
+    return widths.flatMap((own, line): Box[] => (own > 0 ? [{ x: left + (wide - own) * room, y: top + line * size, width: own, height: line ? tall - size : size }] : []));
+  });
+  const way = Array.from({ length: 500 }, (_, at) => onScreen(whole, spotOn(route, land, (route.length * at) / 499)));
+  const inside = way.map(([x, y]) => Math.max(...lines.map((line) => Math.min(x - line.x, line.x + line.width - x, y - line.y, line.y + line.height - y))) / unit);
+  return { lines, depth: Math.max(...inside) };
+}
+
+describe("names of places", () => {
+  it("never have the route running through their letters", () => {
+    const title = { title: "The ridge loop", note: "Trail run" };
+    for (const [width, height] of [[1920, 1080], [1080, 1080], [1080, 1350], [1080, 1920]]) {
+      const scene = makeScene({ route, land, look: { ...startLook, camera: "whole" }, signs, words, ...title });
+      const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
+      const { lines, depth } = deepest(surface, scene, prepareFrame(surface, scene));
+      expect(lines, `${width} by ${height}`).toHaveLength(8);
+      expect(depth, `${width} by ${height}`).toBeLessThan(5);
+    }
+    for (const [width, height] of [[1000, 1414], [1414, 1000]]) {
+      const scene = makeScene({ route, land, look: startLook, signs, words, ...title });
+      const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
+      const { lines, depth } = deepest(surface, scene, planPoster(surface, scene));
+      expect(lines, `${width} by ${height}`).toHaveLength(8);
+      expect(depth, `${width} by ${height}`).toBeLessThan(5);
+    }
+  });
+
+  it("find room on the narrow map of the front page, whose line has something to say", () => {
     const [width, height, unit] = [780, 640, 1.36];
     const scene = makeScene({ route, land, look: { ...startLook, tilt: 1.04, turn: -0.62, camera: "whole", colour: "slope", weight: 11 }, signs, words });
     const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
-    const { whole, sides } = prepareBare(surface, scene, { box: { x: 48, y: 128, width: width - 96, height: height - 188 }, unit });
-    const lines = signs.flatMap((sign, index): Box[] => {
-      const side = sides[index];
-      if (!side || side === "on") return [];
-      const { left, top, wide, tall, size, widths, align } = nameBox(surface, scene, sign, whole, { unit, letters: 1 }, side);
-      // The summits have their height in a second line, which is shorter.
-      const room = { left: 0, center: 0.5, right: 1 }[align];
-      return widths.flatMap((own, line): Box[] => (own > 0 ? [{ x: left + (wide - own) * room, y: top + line * size, width: own, height: line ? tall - size : size }] : []));
-    });
+    const { lines, depth } = deepest(surface, scene, prepareBare(surface, scene, { box: { x: 48, y: 128, width: width - 96, height: height - 188 }, unit }));
     expect(lines).toHaveLength(8);
-    const way = Array.from({ length: 400 }, (_, at) => onScreen(whole, spotOn(route, land, (route.length * at) / 399)));
-    const covered = way.filter(([x, y]) => lines.some((line) => x > line.x && x < line.x + line.width && y > line.y && y < line.y + line.height));
-    expect(covered.length / way.length).toBeLessThan(0.03);
+    expect(depth).toBeLessThan(5);
     for (const line of lines) expect(Math.min(line.x, line.y, width - line.x - line.width, height - line.y - line.height)).toBeGreaterThan(0);
   });
 });

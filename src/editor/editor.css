@@ -6,6 +6,7 @@
   --head: 64px;
   --tall: 70px;
   --margin: 404px;
+  position: relative;
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) var(--margin);
   grid-template-areas: "bar side" "work side";
@@ -206,11 +207,31 @@ body:has(.editor) .k-toast {
   scale: -1 1;
 }
 .stage-wait {
-  place-self: center;
-  padding: 30dvh 24px;
+  position: absolute;
+  top: 40dvh;
+  inset-inline: 0 var(--margin);
+  padding-inline: 24px;
   text-align: center;
   font-weight: 600;
   color: var(--muted);
+}
+/* The saved work is being read. Should the storage of the browser never answer, the sample comes out after a while. */
+.editor[data-opening] > :not(.stage-wait) > * {
+  visibility: hidden;
+  animation: come-out 0s 3s forwards;
+}
+.editor[data-opening] > .stage-wait {
+  animation: step-back 0s 3s forwards;
+}
+@keyframes come-out {
+  to {
+    visibility: visible;
+  }
+}
+@keyframes step-back {
+  to {
+    visibility: hidden;
+  }
 }
 
 /* The way, as a ridge with the photos standing on it */
@@ -763,7 +784,7 @@ body:has(.editor) .k-toast {
     --way-out: calc(66px + env(safe-area-inset-bottom));
     display: block;
     height: auto;
-    min-height: 0;
+    min-height: calc(100dvh - var(--head));
     background: var(--paper);
   }
   /* The name of the file and the undo buttons stay in reach, and the picture stays below them. */
@@ -786,6 +807,9 @@ body:has(.editor) .k-toast {
   }
   .work {
     display: contents;
+  }
+  .stage-wait {
+    inset-inline: 0;
   }
   .timeline {
     background: var(--desk);

@@ -1,7 +1,7 @@
 // Draws what lies on the land: the way, its marks and names, and the marker.
 import { type Box, onScreen, type View } from "./camera";
 import { pinBox } from "./draw-photos";
-import { farOf, soft } from "./numbers";
+import { clamp, farOf, soft } from "./numbers";
 import { type Scene, type Sign, spotOn, stretches, type Trace } from "./scene";
 import { blend } from "./sheets";
 import { outline, polygon, still, type Surface } from "./surface";
@@ -163,7 +163,7 @@ export function nameBox(surface: Surface, { words }: Scene, sign: Sign, view: Vi
 /** How far a point is from a box. Inside it the distance is below nought. */
 const apart = (box: Box, x: number, y: number): number => Math.max(box.x - x, x - box.x - box.width, box.y - y, y - box.y - box.height);
 
-/** How many points of the way lie under a name whose upper left corner is here. */
+/** How much of the way lies under a name whose upper left corner is here. */
 function crossings(way: readonly (readonly [number, number])[], { wide, tall, size, widths }: Pick<ReturnType<typeof nameBox>, "wide" | "tall" | "size" | "widths">, [left, top]: readonly [number, number], align: "left" | "right" | "center", rim: number): number {
   // The height below a name is mostly shorter than the name, and the corner beside it is free.
   const lines = widths.flatMap((width, line): Box[] => (width > 0 ? [{ x: align === "left" ? left : left + (wide - width) * (align === "right" ? 1 : 0.5), y: top + line * size, width, height: line ? tall - size : size }] : []));
@@ -174,8 +174,8 @@ function crossings(way: readonly (readonly [number, number])[], { wide, tall, si
     const y = point[1];
     if (apart(whole, x, y) >= rim) continue;
     const near = Math.min(...lines.map((line) => apart(line, x, y)));
-    // What only touches the edge of a name weighs less than what the letters stand on.
-    if (near < rim) sum += near < 0 ? 1.4 : 0.6;
+    // A line that touches the edge of a name is no harm. One that runs through the letters is.
+    if (near < rim) sum += near < 0 ? 0.8 + 2.4 * clamp(-near / (rim * 1.2)) : 0.5;
   }
   return sum;
 }
