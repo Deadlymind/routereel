@@ -17,6 +17,14 @@ async function png(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Blob> {
   return blob;
 }
 
+/** Some devices take a canvas that is too large and simply never draw on it. */
+function holds({ canvas, brush }: ReturnType<typeof makeCanvas>): boolean {
+  brush.fillRect(canvas.width - 1, canvas.height - 1, 1, 1);
+  const filled = brush.getImageData(canvas.width - 1, canvas.height - 1, 1, 1).data[3] === 255;
+  brush.clearRect(canvas.width - 1, canvas.height - 1, 1, 1);
+  return filled;
+}
+
 export type Still = { readonly scene: Scene; readonly width: number; readonly height: number } & ({ readonly as: "poster" } | { readonly as: "film"; readonly tick: Tick });
 
 /** Draws one picture in full size without holding up the page. */
@@ -24,9 +32,11 @@ export async function stillPng(still: Still): Promise<Blob> {
   const { scene, width, height } = still;
   await fontsReady(scene.words.lang);
   const family = mapFamily();
-  const { canvas, brush } = makeCanvas(width, height);
+  const made = makeCanvas(width, height);
+  if (!holds(made)) throw new ToolError("The picture could not be made. Choose a smaller size.");
+  const { canvas, brush } = made;
   const surface = new CanvasSurface(brush, family);
-  const plates = new LandPlates(family);
+  const plates = new LandPlates(family, width * height > 2_500_000);
   try {
     const ready = async ({ whole, layout }: Prepared) => {
       plates.prepare(scene, whole, width, height, layout.unit);

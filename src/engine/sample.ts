@@ -83,6 +83,9 @@ const places: readonly { readonly name: string; readonly kind: StopKind; readonl
   { name: "Cold lake", kind: "water", at: [60, 330] },
 ];
 
+/** The points of the track that lie closest to where the photos of the sample were "taken". */
+export const samplePhotoPoints = [118, 350, 546] as const;
+
 export function sampleStops(): Stop[] {
   const { globe } = projection(sampleMiddle);
   return places.map(({ name, kind, at }) => ({ ...globe(at[0], at[1]), name, kind }));

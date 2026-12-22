@@ -2,13 +2,13 @@
 import { useTheme } from "next-themes";
 import { useMemo, useRef, useState } from "react";
 import { type Measure, measures } from "@/engine/colour";
-import { makeScene } from "@/engine/scene";
+import { makeScene, startLook } from "@/engine/scene";
 import { quiet } from "@/engine/screen";
 import { wordsFor } from "@/engine/words";
 import { t } from "@/i18n";
 import { ColourBar } from "@/map/ColourBar";
 import { measureTitle } from "@/map/names";
-import { sampleRoute, sampleSigns, startLook, useSampleLand } from "@/map/sample-scene";
+import { sampleRoute, sampleSigns, useSampleLand } from "@/map/sample-scene";
 import { useScreen, useSeen } from "@/map/use-screen";
 import { Choice } from "@/ui/controls";
 import { useLocale } from "@/use-locale";

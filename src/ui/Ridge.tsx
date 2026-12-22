@@ -1,5 +1,5 @@
 "use client";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { clamp } from "@/engine/numbers";
 import "./ridge.css";
 
@@ -16,7 +16,6 @@ type Props = {
   valueText: string;
   /** Written on the boards of the signpost, from top to bottom. */
   boards?: readonly string[];
-  children?: ReactNode;
 };
 
 /** How high the ridge is at a share of the way, from 0 to 1. */
@@ -27,7 +26,7 @@ export function ridgeAt(heights: ArrayLike<number>, at: number): number {
 }
 
 /** The elevation profile as a slider. It runs from left to right in every language, like the map above it. */
-export function Ridge({ heights, at, onSeek, onGrab, onToggle, label, valueText, boards, children }: Props) {
+export function Ridge({ heights, at, onSeek, onGrab, onToggle, label, valueText, boards }: Props) {
   const self = useRef<HTMLDivElement>(null);
   const [turned, setTurned] = useState(false);
   const line = useMemo(() => {
@@ -57,7 +56,7 @@ export function Ridge({ heights, at, onSeek, onGrab, onToggle, label, valueText,
       aria-valuetext={valueText}
       style={{ "--at": `${at * 100}%`, "--up": ridgeAt(heights, at) } as React.CSSProperties}
       onPointerDown={(event) => {
-        if (event.button || (event.target as HTMLElement).closest("button")) return;
+        if (event.button) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         onGrab?.(true);
         seek(event.clientX);
@@ -67,7 +66,7 @@ export function Ridge({ heights, at, onSeek, onGrab, onToggle, label, valueText,
       }}
       onLostPointerCapture={() => onGrab?.(false)}
       onKeyDown={(event) => {
-        if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
         const small = event.shiftKey ? 0.05 : 0.01;
         const next = { ArrowLeft: at - small, ArrowDown: at - small, ArrowRight: at + small, ArrowUp: at + small, PageDown: at - 0.1, PageUp: at + 0.1, Home: 0, End: 1 }[event.key];
         if (next !== undefined) onSeek(clamp(next));
@@ -85,7 +84,6 @@ export function Ridge({ heights, at, onSeek, onGrab, onToggle, label, valueText,
         <path className="ridge-rim" d={line} />
         <path className="ridge-walked" d={line} />
       </svg>
-      {children}
       {boards && (
         <div className={turned ? "sign left" : "sign"} aria-hidden="true" data-user-content="">
           <span className="sign-post" />

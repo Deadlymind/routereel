@@ -1,6 +1,8 @@
 // How the home page hands something to the editor: through the storage of this
 // browser, because a file cannot travel in an address.
 import { readKey, removeKey, writeKey } from "@/kit";
+import type { Output } from "./output";
+import type { Project } from "./project";
 
 export type Entry =
   | { readonly kind: "file"; readonly file: File }
@@ -9,6 +11,13 @@ export type Entry =
 
 const key = "routereel-entry";
 type Kept = { at: number; entry: Entry };
+
+/** The work in progress, as this browser keeps it. */
+export type Draft = { readonly project: Project; readonly output: Output };
+export const draftName = "routereel-work";
+export const draftVersion = 1;
+/** Everything this app has put into the storage of the browser. */
+export const forgetWork = (): Promise<unknown> => Promise.all([removeKey(key), removeKey(draftName)]);
 
 export async function enterEditor(entry: Entry): Promise<void> {
   await writeKey(key, { at: Date.now(), entry } satisfies Kept);
@@ -22,4 +31,4 @@ export async function takeEntry(): Promise<Entry | null> {
   await removeKey(key).catch(() => undefined);
   return Date.now() - kept.at < 600_000 ? kept.entry : null;
 }
-export const routeFiles = ".gpx,.tcx,.fit,.kml,.geojson,.json,.xml,.gz";
+export const routeFiles = ".gpx,.tcx,.fit,.kml,.geojson,.json,.xml,.gz,application/gpx+xml,application/octet-stream";

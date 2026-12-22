@@ -261,6 +261,27 @@ dialog {
   text-decoration-thickness: 0.14em;
 }
 
+/* Play and pause, on the forest below a ridge. */
+.round {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid var(--on-forest);
+  color: var(--on-forest);
+}
+.round:hover {
+  background: var(--on-forest);
+  color: var(--forest);
+}
+.swatch {
+  width: 56px;
+  height: 38px;
+  flex: none;
+}
+
 @media (pointer: coarse) {
   .plain {
     min-height: 44px;

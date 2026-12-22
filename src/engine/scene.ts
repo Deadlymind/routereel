@@ -34,6 +34,24 @@ export type Look = {
   readonly figures: readonly Figure[];
 };
 
+/** How a picture looks before anybody changed anything. */
+export const startLook: Look = {
+  sheet: "Meadow",
+  tilt: 0.9,
+  turn: 0,
+  camera: "follow",
+  zoom: 2.2,
+  lines: true,
+  places: true,
+  marks: false,
+  ahead: true,
+  profile: true,
+  colour: "plain",
+  legend: true,
+  weight: 9,
+  figures: ["distance", "height", "tempo"],
+};
+
 /** The points a line is drawn through. */
 export type Trace = {
   readonly count: number;

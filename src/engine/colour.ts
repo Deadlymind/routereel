@@ -26,6 +26,9 @@ const inks: Record<Measure, { light: readonly string[]; dark: readonly string[] 
   slope: { light: ["#014b79", "#3e8ec1", "#8b8f88", "#d95737", "#901211"], dark: ["#8bdffa", "#49abd6", "#9aa59b", "#fb784f", "#fec5b2"] },
 };
 
+/** The five colours of a measure, on a light or on a dark map. */
+export const inksOf = (measure: Measure, dark: boolean): readonly string[] => inks[measure][dark ? "dark" : "light"];
+
 export type Units = "km" | "mi";
 export type Tempo = "pace" | "speed";
 const mile = 1609.344;
@@ -86,5 +89,5 @@ export function scaleOf(route: Route, measure: Measure, { dark, units, tempo }: 
   }
   const metres = [0, 0, 0, 0, 0];
   for (let at = 1; at < route.count; at += 1) metres[steps[at - 1]] += route.d[at] - route.d[at - 1];
-  return { measure, limits, colours: inks[measure][dark ? "dark" : "light"], steps, metres };
+  return { measure, limits, colours: inksOf(measure, dark), steps, metres };
 }

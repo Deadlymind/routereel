@@ -9,7 +9,28 @@ import { clamp, soft } from "./numbers";
 import type { Scene } from "./scene";
 
 /** No more than this many pixels for one plate. Phones refuse larger ones. */
-const largest = 16_000_000;
+const most = 16_000_000;
+/** What a computer can hold, for films larger than full HD. */
+const large = 64_000_000;
+
+/** Whether this device really keeps a canvas of that size: those that cannot leave it empty and say nothing. */
+let roomy: boolean | null = null;
+function hasRoom(): boolean {
+  if (roomy !== null) return roomy;
+  roomy = false;
+  // Phones may close the page when they are asked for this much. They are not asked.
+  if (typeof matchMedia !== "function" || matchMedia("(pointer: coarse)").matches) return roomy;
+  try {
+    const { canvas, brush } = makeCanvas(8000, 8000);
+    brush.fillRect(7990, 7990, 10, 10);
+    roomy = brush.getImageData(7995, 7995, 1, 1).data[3] === 255;
+    canvas.width = 0;
+    canvas.height = 0;
+  } catch {
+    // Too much for this one.
+  }
+  return roomy;
+}
 
 type Canvas = HTMLCanvasElement | OffscreenCanvas;
 export function makeCanvas(width: number, height: number): { canvas: Canvas; brush: Brush } {
@@ -39,9 +60,12 @@ export class LandPlates {
   private near: Plate | null = null;
   private key: unknown[] = [];
   private readonly family: string;
+  private readonly largest: number;
 
-  constructor(family: string) {
+  /** `fine` spends more memory on a sharp picture, where there is some. */
+  constructor(family: string, fine = false) {
     this.family = family;
+    this.largest = fine && hasRoom() ? large : most;
   }
 
   private make(scene: Scene, view: View, unit: number, width: number, height: number): Plate {
@@ -75,7 +99,7 @@ export class LandPlates {
     }
     const wide = right - left + width * 1.02;
     const tall = bottom - top + height * 1.35;
-    const share = Math.min(1, Math.sqrt(largest / (wide * tall)));
+    const share = Math.min(1, Math.sqrt(this.largest / (wide * tall)));
     const moved: View = { ...view, scale: view.scale * share, left: (width * 0.51 - left) * share, top: (height * 0.68 - top) * share };
     this.near = this.make(scene, moved, unit * share, wide * share, tall * share);
   }

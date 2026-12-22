@@ -5,10 +5,10 @@ import { makeCanvas } from "@/engine/plates";
 import { type Projection, projection } from "@/engine/geo";
 import type { Land } from "@/engine/land";
 import { askLand } from "@/engine/land-client";
-import { nearest, prepare, type Route } from "@/engine/route";
-import { sampleMiddle, sampleStops, sampleTrack } from "@/engine/sample";
+import { metresOf, prepare, type Route } from "@/engine/route";
+import { sampleMiddle, samplePhotoPoints, sampleStops, sampleTrack } from "@/engine/sample";
 import { lakeLevel } from "@/engine/sample-land";
-import { ground, type Look, type Print, type Sign, spotOn } from "@/engine/scene";
+import { ground, type Print, type Sign, spotOn } from "@/engine/scene";
 import type { Photograph } from "@/engine/surface";
 import type { Stop } from "@/engine/track";
 import { t } from "@/i18n";
@@ -73,23 +73,6 @@ export function signsFrom(stops: readonly Stop[], flat: Projection["flat"], land
 }
 export const sampleSigns = (land: Land | null): Sign[] => signsFrom(sampleStops(), sampleRoute().flat.flat, land, true);
 
-export const startLook: Look = {
-  sheet: "Meadow",
-  tilt: 0.9,
-  turn: 0,
-  camera: "follow",
-  zoom: 2.2,
-  lines: true,
-  places: true,
-  marks: false,
-  ahead: true,
-  profile: true,
-  colour: "plain",
-  legend: true,
-  weight: 9,
-  figures: ["distance", "height", "tempo"],
-};
-
 export type SamplePhoto = { readonly photo: Photograph; readonly blob: Blob; readonly metres: number };
 /** Draws the sample photos from the land itself. */
 async function drawPhotos(land: Land): Promise<SamplePhoto[]> {
@@ -97,11 +80,11 @@ async function drawPhotos(land: Land): Promise<SamplePhoto[]> {
   const { CanvasSurface } = await import("@/engine/canvas");
   const { route } = sampleRoute();
   const made: SamplePhoto[] = [];
-  for (const outlook of sampleOutlooks(lakeLevel)) {
+  for (const [index, outlook] of sampleOutlooks(lakeLevel).entries()) {
     const { canvas, brush } = makeCanvas(960, 720);
     drawPanorama(new CanvasSurface(brush, "sans-serif"), land.grid, outlook);
     const blob = "toBlob" in canvas ? await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.92)) : await canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
-    if (blob) made.push({ blob, photo: { width: 960, height: 720, bitmap: await createImageBitmap(canvas) }, metres: nearest(route, outlook.x, outlook.y).metres });
+    if (blob) made.push({ blob, photo: { width: 960, height: 720, bitmap: await createImageBitmap(canvas) }, metres: metresOf(route, samplePhotoPoints[index]) ?? 0 });
   }
   return made;
 }

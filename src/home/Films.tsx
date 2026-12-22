@@ -2,12 +2,12 @@
 import { Pause, Play } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { clockOf } from "@/engine/clock";
-import { makeScene } from "@/engine/scene";
+import { makeScene, startLook } from "@/engine/scene";
 import { type SheetName, sheetNames } from "@/engine/sheets";
 import { wordsFor } from "@/engine/words";
 import { t } from "@/i18n";
 import { sheetTitle } from "@/map/names";
-import { samplePrints, sampleRoute, sampleSigns, startLook, useSampleLand, useSamplePhotos } from "@/map/sample-scene";
+import { samplePrints, sampleRoute, sampleSigns, useSampleLand, useSamplePhotos } from "@/map/sample-scene";
 import { useScreen, useSeen } from "@/map/use-screen";
 import { useFrames, useStill } from "@/ui/motion";
 import { Swatch } from "@/ui/Swatch";

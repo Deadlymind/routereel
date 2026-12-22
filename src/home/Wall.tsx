@@ -2,13 +2,13 @@
 import { Download } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { explain } from "@/engine/numbers";
-import { makeScene } from "@/engine/scene";
+import { makeScene, startLook } from "@/engine/scene";
 import { quiet } from "@/engine/screen";
 import { wordsFor } from "@/engine/words";
 import { t } from "@/i18n";
 import { fileName, save, toast } from "@/kit";
 import { posterSvg, stillPng } from "@/map/output";
-import { sampleRoute, sampleSigns, startLook, useSampleLand } from "@/map/sample-scene";
+import { sampleRoute, sampleSigns, useSampleLand } from "@/map/sample-scene";
 import { useScreen, useSeen } from "@/map/use-screen";
 import { useLocale } from "@/use-locale";
 

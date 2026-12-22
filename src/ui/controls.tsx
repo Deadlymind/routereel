@@ -1,7 +1,12 @@
 "use client";
-import { type ReactNode, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { clamp } from "@/engine/numbers";
 import "./controls.css";
+
+/** Arrow keys belong to the control that has the focus, not to the shortcuts of the page. */
+export const keepArrows = (event: KeyboardEvent): void => {
+  if (/^(Arrow|Page|Home|End)/.test(event.key)) event.stopPropagation();
+};
 
 type TrailProps = {
   label: string;
@@ -59,7 +64,7 @@ export function Trail({ label, value, min, max, step = 1, unit, onChange, disabl
           {unit}
         </span>
       </div>
-      <input id={id} type="range" min={min} max={max} step={step} value={shown} disabled={disabled} style={{ "--at": `${((clamp(shown, min, max) - min) / (max - min)) * 100}%` } as React.CSSProperties} onChange={(event) => onChange(event.target.valueAsNumber)} />
+      <input id={id} type="range" min={min} max={max} step={step} value={shown} disabled={disabled} style={{ "--at": `${((clamp(shown, min, max) - min) / (max - min)) * 100}%` } as React.CSSProperties} onKeyDown={keepArrows} onChange={(event) => onChange(event.target.valueAsNumber)} />
       {hint && <div className="hint">{hint}</div>}
     </div>
   );
@@ -82,7 +87,7 @@ export function Choice<T extends string>({ label, quiet, value, options, onChang
       <div className={wide ? "cells wide" : "cells"}>
         {options.map((option) => (
           <label key={option.value} title={option.name}>
-            <input type="radio" name={name} value={option.value} checked={option.value === value} disabled={option.disabled} aria-label={option.name} onChange={() => onChange(option.value)} />
+            <input type="radio" name={name} value={option.value} checked={option.value === value} disabled={option.disabled} aria-label={option.name} onKeyDown={keepArrows} onChange={() => onChange(option.value)} />
             {option.text}
           </label>
         ))}
