@@ -18,6 +18,9 @@
   --forest-high: #2a4c3d;
   --on-forest: #fbfcf7;
   --on-forest-muted: #b9c8a8;
+  /* What is chosen among several, and buttons that weigh more than the others. */
+  --chosen: #2a4c3d;
+  --on-chosen: #fbfcf7;
   --alarm: #a92a14;
 
   --k-paper: var(--sheet);
@@ -50,6 +53,8 @@
   --forest-high: #16291f;
   --on-forest: #f1f5ec;
   --on-forest-muted: #a3b8a9;
+  --chosen: #dbe6d2;
+  --on-chosen: #12221b;
   --alarm: #ff9a80;
   color-scheme: dark;
 }
@@ -245,6 +250,14 @@ dialog {
 }
 .plain svg {
   flex: none;
+}
+.plain.strong {
+  border-color: var(--chosen);
+  background: var(--chosen);
+  color: var(--on-chosen);
+}
+.plain.strong:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chosen) 86%, white);
 }
 .plain.bare {
   border-color: transparent;

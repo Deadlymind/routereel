@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
+import { ridgeAt } from "@/engine/draw-frame";
 import { clamp } from "@/engine/numbers";
 import "./ridge.css";
 
@@ -17,13 +18,6 @@ type Props = {
   /** Written on the boards of the signpost, from top to bottom. */
   boards?: readonly string[];
 };
-
-/** How high the ridge is at a share of the way, from 0 to 1. */
-export function ridgeAt(heights: ArrayLike<number>, at: number): number {
-  const spot = clamp(at) * (heights.length - 1);
-  const index = Math.min(heights.length - 2, Math.floor(spot));
-  return heights[index] + (heights[index + 1] - heights[index]) * (spot - index);
-}
 
 /** The elevation profile as a slider. It runs from left to right in every language, like the map above it. */
 export function Ridge({ heights, at, onSeek, onGrab, onToggle, label, valueText, boards }: Props) {

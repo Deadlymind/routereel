@@ -26,6 +26,7 @@
 /* What is open, and what it becomes */
 .bar {
   grid-area: bar;
+  container: bar / inline-size;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -59,6 +60,12 @@
 .bar .cells label {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+/* The name of the file is worth more room than a second name for the shapes. */
+@container bar (max-width: 1000px) {
+  .shape-name {
+    display: none;
+  }
 }
 .bar-undo {
   display: flex;
@@ -187,6 +194,14 @@
   padding: 44px var(--side) 0;
   direction: ltr;
 }
+/* Lighter than the ridge in the picture: this one is a tool and not a part of the film. */
+.timeline-line .ridge-land {
+  fill: var(--line);
+}
+.timeline-line .ridge-edge {
+  stroke: var(--edge);
+  opacity: 1;
+}
 .timeline-line::before,
 .timeline-line::after {
   content: "";
@@ -194,7 +209,8 @@
   bottom: 0;
   width: calc(var(--side) + 1px);
   height: calc(var(--first) * var(--tall));
-  background: var(--forest);
+  background: var(--line);
+  border-top: 1.5px solid var(--edge);
 }
 .timeline-line::before {
   left: 0;
@@ -227,10 +243,7 @@
   left: calc(50% - 1.5px);
   width: 3px;
   height: 13px;
-  background: var(--forest);
-}
-.dark .post::after {
-  background: var(--on-forest-muted);
+  background: var(--ink);
 }
 .photo-view {
   display: block;
@@ -336,16 +349,13 @@
 .part > .link {
   min-height: 32px;
 }
-.plain.strong {
-  border-color: var(--ink);
-  background: var(--forest-high);
-  color: var(--on-forest);
+.bar[data-invite] .bar-open {
+  border-color: var(--chosen);
+  background: var(--chosen);
+  color: var(--on-chosen);
 }
-.dark .plain.strong {
-  border-color: var(--edge);
-}
-.plain.strong:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--forest-high) 86%, white);
+.bar[data-invite] .bar-open:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chosen) 86%, white);
 }
 .part-row {
   display: flex;
@@ -361,6 +371,12 @@
 }
 .call > .plain {
   margin-top: 4px;
+}
+/* There, the same button stands in the bar, and stands out as long as the sample is open. */
+@media (min-width: 901px) {
+  .call > .plain {
+    display: none;
+  }
 }
 /* Leaders of dots, as in the table of distances at the edge of a map. */
 .facts {
@@ -658,7 +674,6 @@
   .bar .cells label {
     padding-inline: 10px;
   }
-  .bar .shape-name,
   .timeline-facts span:nth-child(n + 3) {
     display: none;
   }

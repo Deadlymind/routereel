@@ -12,5 +12,5 @@ export function PhotoView({ photo, size = 88 }: { photo: Photograph; size?: numb
     brush.imageSmoothingQuality = "high";
     brush.drawImage(photo.bitmap, (photo.width - side) / 2, (photo.height - side) / 2, side, side, 0, 0, size, size);
   }, [photo, size]);
-  return <canvas ref={canvas} className="photo-view" width={size} height={size} aria-hidden="true" />;
+  return <canvas ref={canvas} className="photo-view" width={size} height={size} />;
 }

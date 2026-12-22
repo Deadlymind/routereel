@@ -5,7 +5,7 @@ import { type Container, containersFor, recordable } from "@/engine/film/encode"
 import { plural, t } from "@/i18n";
 import { SendMenu } from "@/kit";
 import { Choice, Trail } from "@/ui/controls";
-import { heights, pixelsFor, type Size } from "./film";
+import { heights, pixelsFor, type Size } from "./film-size";
 import { type Output, papers } from "./output";
 import type { Desk } from "./panels/shared";
 import { limits, ratioOf } from "./project";
@@ -106,10 +106,10 @@ export function Export({ project, made, edit, output, onOutput, share, onSave, o
                 </select>
               </label>
               <label className="field">
-                {t("Frames per second")}
+                {t("Frame rate")}
                 <select data-user-content="" value={output.fps} disabled={busy} onChange={(event) => onOutput({ fps: event.target.value === "60" ? 60 : 30 })}>
-                  <option value={30}>{words.number(30)}</option>
-                  <option value={60}>{words.number(60)}</option>
+                  <option value={30}>{t("{count} fps", { count: words.number(30) })}</option>
+                  <option value={60}>{t("{count} fps", { count: words.number(60) })}</option>
                 </select>
               </label>
             </div>

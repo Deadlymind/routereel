@@ -1,8 +1,9 @@
-// Opens GPX, TCX, KML, GeoJSON and FIT files, also when they are zipped with gzip.
+// Opens GPX, TCX, KML, GeoJSON and FIT files, also when they are packed as .gz, .zip or .kmz.
 import { isFit, readFit } from "./fit";
 import { ToolError } from "./numbers";
-import { type Stop, type StopKind, type Track, TrackBuilder, type TrackFile } from "./track";
+import { moves, type Stop, type StopKind, type Track, TrackBuilder, type TrackFile } from "./track";
 import { walkXml } from "./xml";
+import { inflate, isZip, unzip } from "./zip";
 
 export const largestFile = 25 * 1024 * 1024;
 
@@ -172,21 +173,6 @@ export function readGeoJson(text: string): TrackFile {
   return { tracks, stops };
 }
 
-/** The file as text or bytes, unpacked if it is a .gz. */
-async function unpack(file: Blob): Promise<Uint8Array> {
-  const start = new Uint8Array(await file.slice(0, 2).arrayBuffer());
-  if (start[0] !== 0x1f || start[1] !== 0x8b) return new Uint8Array(await file.arrayBuffer());
-  try {
-    const open = file.stream().pipeThrough(new DecompressionStream("gzip"));
-    const bytes = new Uint8Array(await new Response(open).arrayBuffer());
-    if (bytes.length > largestFile * 4) throw new ToolError("Choose a route file no larger than 25 MB.");
-    return bytes;
-  } catch (problem) {
-    if (problem instanceof ToolError) throw problem;
-    throw new ToolError("This compressed file is damaged. Download it again, or unpack it first.");
-  }
-}
-
 /** Lets the browser draw and answer clicks before the work goes on. */
 export const breathe = (): Promise<void> => new Promise((done) => {
   const channel = new MessageChannel();
@@ -197,26 +183,62 @@ export const breathe = (): Promise<void> => new Promise((done) => {
   channel.port2.postMessage(0);
 });
 
+/** A hundred megabytes of text are far more than 250,000 points take. */
+const mostUnpacked = largestFile * 4;
+const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
+
+async function readBytes(bytes: Uint8Array, onProgress?: (share: number) => void): Promise<TrackFile> {
+  if (isFit(bytes)) return readFit(bytes);
+  const text = new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : "utf-8").decode(bytes).trim();
+  if (text.startsWith("{")) return readGeoJson(text);
+  if (!text.startsWith("<")) throw new ToolError("Choose a GPX, TCX, KML, GeoJSON or FIT file with a route.");
+  const work = readXml(text);
+  let pause = performance.now() + 24;
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+    if (performance.now() < pause) continue;
+    onProgress?.(step.value / text.length);
+    await breathe();
+    pause = performance.now() + 24;
+  }
+}
+
+/** Every route in the archive. One damaged file among them does not spoil the others. */
+async function readArchive(bytes: Uint8Array<ArrayBuffer>, onProgress?: (share: number) => void): Promise<TrackFile> {
+  const files: { name: string; found: TrackFile }[] = [];
+  let first: unknown = null;
+  for await (const { name, bytes: inside, share } of unzip(bytes, /\.(gpx|tcx|fit|kml|geojson|json)$/i, mostUnpacked)) {
+    onProgress?.(share);
+    try {
+      files.push({ name: name.replace(/\.\w+$/, ""), found: await readBytes(inside) });
+    } catch (problem) {
+      first ??= problem;
+    }
+    await breathe();
+  }
+  if (!files.length && first) throw first;
+  return {
+    tracks: files.flatMap(({ name, found }) => found.tracks.map((track) => (files.length > 1 && !track.name ? { ...track, name } : track))),
+    stops: files.flatMap(({ found }) => found.stops),
+  };
+}
+
 export async function readFile(file: Blob, onProgress?: (share: number) => void): Promise<TrackFile> {
   if (file.size > largestFile) throw new ToolError("Choose a route file no larger than 25 MB.");
-  const bytes = await unpack(file);
-  const read = async (): Promise<TrackFile> => {
-    if (isFit(bytes)) return readFit(bytes);
-    const text = new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : "utf-8").decode(bytes).trim();
-    if (text.startsWith("{")) return readGeoJson(text);
-    if (!text.startsWith("<")) throw new ToolError("Choose a GPX, TCX, KML, GeoJSON or FIT file with a route.");
-    const work = readXml(text);
-    let pause = performance.now() + 24;
-    for (;;) {
-      const step = work.next();
-      if (step.done) return step.value;
-      if (performance.now() < pause) continue;
-      onProgress?.(step.value / text.length);
-      await breathe();
-      pause = performance.now() + 24;
+  if (!file.size) throw new ToolError("This file is empty.");
+  let bytes = new Uint8Array(await file.arrayBuffer());
+  if (isGzip(bytes)) {
+    try {
+      bytes = await inflate(file, "gzip", mostUnpacked);
+    } catch (problem) {
+      if (problem instanceof ToolError) throw problem;
+      throw new ToolError("This archive is damaged. Download it again, or unpack it first.");
     }
-  };
-  const found = await read();
+  }
+  const found = await (isZip(bytes) ? readArchive(bytes, onProgress) : readBytes(bytes, onProgress));
   if (!found.tracks.length) throw new ToolError("No route was found in this file. It needs a recorded track, a planned route or a line.");
-  return found;
+  const tracks = found.tracks.filter(moves);
+  if (!tracks.length) throw new ToolError("This route has no measurable distance.");
+  return { ...found, tracks };
 }

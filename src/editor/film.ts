@@ -9,16 +9,6 @@ import { breathe } from "@/engine/read";
 import type { Scene } from "@/engine/scene";
 import { fontsReady, mapFamily } from "@/map/fonts";
 
-export const heights = { "720p": 720, "1080p": 1080, "1440p": 1440, "4K": 2160 } as const;
-export type Size = keyof typeof heights;
-
-/** Even numbers of pixels, as the encoders want them. The name of the size is the shorter side. */
-export function pixelsFor(size: Size, ratio: number): { width: number; height: number } {
-  const short = heights[size];
-  const even = (value: number) => Math.round(value / 2) * 2;
-  return ratio >= 1 ? { width: even(short * ratio), height: short } : { width: short, height: even(short / ratio) };
-}
-
 export type Order = { readonly scene: Scene; readonly clock: Clock; readonly width: number; readonly height: number; readonly fps: number; readonly container: Container; readonly signal: AbortSignal; readonly onProgress: (share: number) => void };
 
 export async function makeFilm({ scene, clock, width, height, fps, container, signal, onProgress }: Order): Promise<Blob> {

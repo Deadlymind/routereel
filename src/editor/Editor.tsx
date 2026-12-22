@@ -37,7 +37,9 @@ type Panel = "route" | "map" | "text" | "photos" | "race";
 const photoFiles = "image/*,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif";
 const isPhoto = (file: File) => file.type.startsWith("image/") || /\.(jpe?g|png|webp|avif|hei[cf])$/i.test(file.name);
 /** The name without its ending, also for "tour.gpx.gz". */
-const plainName = (name: string) => name.replace(/(\.(gpx|tcx|fit|kml|geojson|json|xml))?(\.gz)?$/i, "") || name;
+const plainName = (name: string) => name.replace(/(\.(gpx|tcx|fit|kml|geojson|json|xml))?(\.(gz|zip|kmz))?$/i, "") || name;
+/** On a phone a film as wide as a screen would be a strip two fingers high. */
+const firstProject = (): Project => ({ ...sampleProject(), shape: window.matchMedia("(max-width: 600px)").matches ? "4:5" : "16:9" });
 /** Where the marker comes to rest after a route was opened: far enough that there is something to see. */
 const rest = 0.36;
 
@@ -45,7 +47,7 @@ export function Editor() {
   const lang = useLocale();
   const still = useStill();
   const glide = useGlide();
-  const history = useHistory<Project>(sampleProject);
+  const history = useHistory<Project>(firstProject);
   const { value: project, set } = history;
   const made = useMade(project, lang);
   const player = usePlayer(made.clock);
@@ -54,7 +56,8 @@ export function Editor() {
   const [picked, setPicked] = useState<string | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
   const [reading, setReading] = useState<{ name: string; share: number } | null>(null);
-  const [arriving, setArriving] = useState(true);
+  /** Where the marker goes as soon as the next route is on the map: to its resting place, or to a point of the file. */
+  const [bound, setBound] = useState<"rest" | number | null>("rest");
   const saving = useSaving(project, made, output, player);
 
   const latest = useRef({ project, made, player, panel });
@@ -84,9 +87,16 @@ export function Editor() {
   const gliding = useRef(false);
   const { jump, seek, pause, toggle } = player;
   useEffect(() => {
-    if (!arriving || !draft.ready || !made.landReady || !made.clock || !made.route) return;
-    setArriving(false);
     const { clock, route } = made;
+    if (bound === null || !draft.ready || !clock || !route || (bound === "rest" && !made.landReady)) return;
+    setBound(null);
+    gliding.current = false;
+    if (bound !== "rest") {
+      // What lies in the hidden part is not on the map. Its nearer end is.
+      const [first, last] = [route.origin[0], route.origin[route.count - 1]];
+      jump(clock.when(metresOf(route, bound) ?? (Math.abs(bound - first) < Math.abs(bound - last) ? 0 : route.length)));
+      return;
+    }
     const end = clock.when(route.length * rest);
     if (still) {
       jump(end);
@@ -96,7 +106,7 @@ export function Editor() {
     glide(1.7, (share) => {
       if (gliding.current) jump(soft(share) * end);
     });
-  }, [arriving, draft.ready, made, still, glide, jump]);
+  }, [bound, draft.ready, made, still, glide, jump]);
   const walk = useCallback(
     (metres: number, since?: number) => {
       gliding.current = false;
@@ -148,7 +158,7 @@ export function Editor() {
         setPicked(null);
         setFocus(null);
         setPanel("route");
-        setArriving(true);
+        setBound("rest");
         const words = wordsFor(lang, next.units, next.tempo);
         toast.success(t("{name} is open.", { name: file.name }), {
           id: "reading",
@@ -242,10 +252,9 @@ export function Editor() {
         gate.open();
         if (entry?.kind === "file") void takeFiles([entry.file]);
         if (entry?.kind !== "sample") return;
-        const next = sampleProject();
+        const next = sampleProject(latest.current.project);
         const shown = { ...next, look: { ...next.look, tilt: entry.tilt, turn: entry.turn } };
-        setArriving(false);
-        latest.current.player.seek(entry.metres);
+        setBound(entry.point);
         if (!restored) {
           history.reset(shown);
           return;
@@ -259,7 +268,7 @@ export function Editor() {
     set((now) => sampleProject(now));
     setPicked(null);
     setFocus(null);
-    setArriving(true);
+    setBound("rest");
   }, [set]);
   const removePhoto = useCallback(
     (id: string) => {
@@ -374,18 +383,27 @@ export function Editor() {
           {!route && (
             <div className="stage-note" role="status">
               <EyeOff size={30} strokeWidth={1.9} aria-hidden="true" />
-              <h2>Nothing left to show</h2>
-              <p>The hidden circles around the start and the finish cover the whole route.</p>
-              <div className="stage-doors">
-                {project.radius > limits.radius[0] && (
-                  <button type="button" className="plain" onClick={() => edit({ radius: Math.max(limits.radius[0], Math.round(project.radius / 20) * 10) }, "radius")}>
-                    Halve the circles
-                  </button>
-                )}
-                <button type="button" className="plain" onClick={() => edit({ hide: false })}>
-                  Show start and finish
-                </button>
-              </div>
+              {made.whole ? (
+                <>
+                  <h2>Nothing left to show</h2>
+                  <p>The hidden circles around the start and the finish cover the whole route.</p>
+                  <div className="stage-doors">
+                    {project.radius > limits.radius[0] && (
+                      <button type="button" className="plain" onClick={() => edit({ radius: Math.max(limits.radius[0], Math.round(project.radius / 20) * 10) }, "radius")}>
+                        Halve the circles
+                      </button>
+                    )}
+                    <button type="button" className="plain" onClick={() => edit({ hide: false })}>
+                      Show start and finish
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h2>Nobody moved here</h2>
+                  <p>This part of the file stays on one spot. Choose another track under “Route details”.</p>
+                </>
+              )}
             </div>
           )}
           {reading && (

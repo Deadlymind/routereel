@@ -1,0 +1,649 @@
+// The journeys this app is for: open a route, change something, take a file home.
+import { readFile } from "node:fs/promises";
+import AxeBuilder from "@axe-core/playwright";
+import { type Download, expect, type Locator, type Page, test } from "@playwright/test";
+import { gpx, hill, metresBetween, photo, pointsOf, setOut, zip } from "./files";
+import type { Sample } from "./samples";
+import { overflow, settle, shoot, watch } from "./site";
+
+const ridge = (page: Page) => page.getByRole("slider", { name: "Place on the route" });
+const placeOf = async (page: Page) => Number(await ridge(page).getAttribute("aria-valuenow"));
+const main = (page: Page, name: "Save video" | "Save poster" = "Save video") => page.getByRole("button", { name, exact: true });
+const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
+
+/** Opens the editor and waits until the land is there and the marker has come to rest. */
+async function editor(page: Page, address = "/editor/"): Promise<void> {
+  await page.goto(address);
+  await rested(page);
+}
+async function rested(page: Page): Promise<void> {
+  await expect(main(page)).toBeEnabled({ timeout: 20_000 });
+  await expect(ridge(page)).toHaveAttribute("aria-valuenow", "36", { timeout: 20_000 });
+}
+async function choose(page: Page, button: Locator, ...files: Sample[]): Promise<void> {
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button.click()]);
+  await chooser.setFiles(files);
+}
+const open = async (page: Page, file: Sample) => choose(page, page.getByRole("button", { name: "Open GPS file" }).first(), file);
+async function saved(page: Page, act: () => Promise<unknown>): Promise<{ name: string; bytes: Buffer }> {
+  const [download] = (await Promise.all([page.waitForEvent("download", { timeout: 100_000 }), act()])) as [Download, unknown];
+  return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
+}
+/** What a canvas shows, as a number that changes with every pixel. */
+const pixels = (canvas: Locator) =>
+  canvas.evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = (canvas.getContext("2d") as CanvasRenderingContext2D).getImageData(0, 0, canvas.width, canvas.height);
+    let sum = 0;
+    for (let at = 0; at < data.length; at += 4) sum = (sum * 31 + data[at] * 7 + data[at + 1] * 3 + data[at + 2]) % 1_000_000_007;
+    return sum;
+  });
+
+/** The same, once the land is drawn in full and the photos are on the map. */
+async function picture(page: Page): Promise<number> {
+  await expect(page.locator(".post canvas")).toHaveCount(3);
+  let last = -1;
+  for (let calm = 0; calm < 4; ) {
+    const now = await pixels(page.locator(".stage-picture"));
+    calm = now === last ? calm + 1 : 0;
+    last = now;
+    await page.waitForTimeout(150);
+  }
+  return last;
+}
+
+/** Plays a film in the page and reports its size, its length and what can be seen at some of its moments. */
+async function watchFilm(page: Page, film: Buffer, type: string, moments: number[]) {
+  await page.evaluate(
+    async ({ data, kind }) => {
+      const video = document.createElement("video");
+      video.muted = true;
+      video.id = "film";
+      video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (sign) => sign.charCodeAt(0))], { type: kind }));
+      video.style.cssText = "position:fixed;inset:0;margin:auto;max-width:100%;max-height:100%;z-index:2147483647;background:#777";
+      document.body.append(video);
+      await new Promise((done, fail) => {
+        video.onloadeddata = done;
+        video.onerror = () => fail(new Error(video.error?.message ?? "The film does not play"));
+      });
+    },
+    { data: film.toString("base64"), kind: type },
+  );
+  const seen = [];
+  for (const [index, moment] of moments.entries()) {
+    seen.push(
+      await page.evaluate(async (at) => {
+        const video = document.querySelector("#film") as HTMLVideoElement;
+        await new Promise((done) => {
+          video.onseeked = done;
+          video.currentTime = at;
+        });
+        const canvas = document.createElement("canvas");
+        canvas.width = 320;
+        canvas.height = Math.round((320 * video.videoHeight) / video.videoWidth);
+        const brush = canvas.getContext("2d") as CanvasRenderingContext2D;
+        brush.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const { data } = brush.getImageData(0, 0, canvas.width, canvas.height);
+        let red = 0;
+        let sum = 0;
+        for (let pixel = 0; pixel < data.length; pixel += 4) {
+          if (data[pixel] > 150 && data[pixel + 1] < 110 && data[pixel + 2] < 100) red += 1;
+          sum = (sum * 31 + data[pixel] + data[pixel + 1] * 3) % 1_000_003;
+        }
+        return { red, sum };
+      }, moment),
+    );
+    await page.waitForTimeout(80);
+    await shoot(page, `film-${type.split("/")[1]}-${index + 1}`);
+  }
+  const facts = await page.evaluate(() => {
+    const video = document.querySelector("#film") as HTMLVideoElement;
+    const { videoWidth: width, videoHeight: height, duration } = video;
+    URL.revokeObjectURL(video.src);
+    video.remove();
+    return { width, height, duration };
+  });
+  return { ...facts, seen };
+}
+
+test.describe("the home page", () => {
+  test("walks along the ridge with the keys alone, and takes the place along into the editor", async ({ page }) => {
+    const problems = watch(page);
+    await page.goto("/");
+    await settle(page, 600);
+    const slider = ridge(page);
+    for (let presses = 0; presses < 40 && !(await slider.evaluate((element) => element === document.activeElement)); presses += 1) await page.keyboard.press("Tab");
+    await expect(slider).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(slider).toHaveAttribute("aria-valuetext", /^0\.00 km/);
+    await page.keyboard.press("End");
+    await expect(slider).toHaveAttribute("aria-valuenow", "100");
+    await expect(slider).toHaveAttribute("aria-valuetext", /^17\.\d\d km/);
+    await page.keyboard.press("PageDown");
+    await page.keyboard.press("PageDown");
+    await page.keyboard.press("Shift+ArrowLeft");
+    await expect(slider).toHaveAttribute("aria-valuenow", "75");
+    const [place] = ((await slider.getAttribute("aria-valuetext")) ?? "").split(",");
+    await shoot(page, "app-home-walked");
+    await page.getByRole("button", { name: "Open this route in the editor" }).press("Enter");
+    await page.waitForURL("**/editor/");
+    await expect(main(page)).toBeEnabled({ timeout: 20_000 });
+    // Both show the same point of the way. The editor leaves the first metres out and counts from where the visible part begins.
+    const there = Number.parseFloat(((await ridge(page).getAttribute("aria-valuetext")) ?? "").split(",")[0]);
+    expect(Math.abs(there - Number.parseFloat(place))).toBeLessThan(0.45);
+    expect(problems).toEqual([]);
+  });
+
+  test("moves the marker with the mouse, turns the map, and grows the circle around home", async ({ page }) => {
+    await page.goto("/");
+    await settle(page, 2200);
+    const box = await ridge(page).boundingBox();
+    if (!box) throw new Error("No ridge");
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.8);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 });
+    await page.mouse.up();
+    expect(await placeOf(page)).toBe(60);
+    const map = page.getByRole("img", { name: "Relief map of the sample route" });
+    await map.hover({ position: { x: 900, y: 300 } });
+    await page.mouse.down();
+    await page.mouse.move(1100, 260, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    await shoot(page, "app-home-turned");
+    const radius = page.getByRole("slider", { name: "Hidden around home" });
+    await radius.scrollIntoViewIfNeeded();
+    await expect(radius).toHaveValue("200");
+    const circle = page.getByRole("img", { name: /^Map with the whole route/ });
+    const map2 = await circle.boundingBox();
+    if (!map2) throw new Error("No map");
+    const knob = await page.locator(".hidden-knob").boundingBox();
+    if (!knob) throw new Error("No knob");
+    await page.mouse.move(knob.x + knob.width / 2, knob.y + knob.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(knob.x + knob.width / 2 + 60, knob.y + knob.height / 2 + 60, { steps: 6 });
+    await page.mouse.up();
+    expect(Number(await radius.inputValue())).toBeGreaterThan(280);
+    await shoot(page, "app-home-circle");
+  });
+
+  test("carries a file over into the editor, private from the first moment", async ({ page }) => {
+    await page.goto("/");
+    await settle(page);
+    await choose(page, page.getByRole("button", { name: "Open a GPS file" }).first(), gpx(hill()));
+    await page.waitForURL("**/editor/");
+    await expect(page.getByText("over-the-hill.gpx is open.")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
+    await expect(page.getByRole("button", { name: "200 m around start and finish hidden" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Hide where the route begins and ends" })).toBeChecked();
+  });
+});
+
+test.describe("the editor", () => {
+  test("changes the picture, and takes changes back and forth", async ({ page }) => {
+    const problems = watch(page);
+    await editor(page);
+    const first = await picture(page);
+    await tab(page, "Map").click();
+    await page.getByRole("radio", { name: "Night hike" }).check();
+    const night = await picture(page);
+    expect(night).not.toBe(first);
+    await page.getByRole("radio", { name: "Slope" }).check();
+    expect(await picture(page)).not.toBe(night);
+    await tab(page, "Text").click();
+    const title = page.getByRole("textbox", { name: "Title" });
+    await expect(title).toHaveValue("The ridge loop");
+    await title.fill("Twice round the lake");
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(title).toHaveValue("The ridge loop");
+    // Typing goes on in the field, so the keys for undo are tried outside of it.
+    await ridge(page).focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    expect(await picture(page)).toBe(first);
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    expect(await picture(page)).toBe(night);
+    await page.keyboard.press("ControlOrMeta+y");
+    await page.getByRole("button", { name: "Redo", exact: true }).click();
+    await expect(title).toHaveValue("Twice round the lake");
+    expect(problems).toEqual([]);
+  });
+
+  test("saves the film as MP4 with the photos in it", async ({ page }) => {
+    test.setTimeout(150_000);
+    const problems = watch(page);
+    await editor(page);
+    await page.getByRole("spinbutton", { name: "Duration" }).fill("4");
+    await page.getByRole("combobox", { name: "Size" }).selectOption("720p");
+    await expect(page.getByText("1,280 × 720 pixels")).toBeVisible();
+    const { name, bytes } = await saved(page, async () => {
+      await main(page).click();
+      await expect(page.getByRole("progressbar", { name: "Saving the video" })).toBeVisible();
+      await shoot(page, "app-saving");
+    });
+    expect(name).toBe("The ridge loop.mp4");
+    expect(bytes.subarray(4, 8).toString("latin1")).toBe("ftyp");
+    // The index comes before the pictures, so the film starts at once wherever it is uploaded.
+    expect(bytes.indexOf("moov")).toBeLessThan(bytes.indexOf("mdat"));
+    expect(bytes.includes("avc1")).toBe(true);
+    const film = await watchFilm(page, bytes, "video/mp4", [0.4, 3, 6, 11]);
+    expect([film.width, film.height]).toEqual([1280, 720]);
+    // Four seconds of walking and three photos of 2.4 seconds each.
+    expect(film.duration).toBeCloseTo(11.2, 1);
+    expect(new Set(film.seen.map(({ sum }) => sum)).size).toBe(4);
+    for (const { red } of film.seen) expect(red).toBeGreaterThan(10);
+    // The marker is back where it was, and the work goes on.
+    await expect(main(page)).toBeEnabled();
+    await expect(ridge(page)).toHaveAttribute("aria-valuenow", "36");
+    expect(problems).toEqual([]);
+  });
+
+  test("saves a tall film as WebM, and stops when asked to", async ({ page }) => {
+    test.setTimeout(150_000);
+    await editor(page);
+    await page.getByRole("radio", { name: "9:16, for phones" }).check();
+    await tab(page, "Photos").click();
+    for (let left = 3; left > 0; left -= 1) await page.getByRole("button", { name: /^Remove the photo/ }).first().click();
+    await expect(page.getByText("Bring back the photos of the sample")).toBeVisible();
+    await page.getByRole("combobox", { name: "Format" }).selectOption("webm");
+    await page.getByRole("combobox", { name: "Size" }).selectOption("4K");
+    await main(page).click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(main(page)).toBeEnabled({ timeout: 20_000 });
+    await page.getByRole("combobox", { name: "Size" }).selectOption("720p");
+    await page.getByRole("spinbutton", { name: "Duration" }).fill("3");
+    const { name, bytes } = await saved(page, () => main(page).click());
+    expect(name).toBe("The ridge loop.webm");
+    expect([...bytes.subarray(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
+    const film = await watchFilm(page, bytes, "video/webm", [0.3, 1.5, 2.9]);
+    expect([film.width, film.height]).toEqual([720, 1280]);
+    expect(film.duration).toBeCloseTo(3, 1);
+    expect(new Set(film.seen.map(({ sum }) => sum)).size).toBe(3);
+  });
+
+  test("saves a picture of the film, and the poster as PNG and as SVG", async ({ page }) => {
+    test.setTimeout(100_000);
+    const problems = watch(page);
+    await editor(page);
+    const frame = await saved(page, () => page.getByRole("button", { name: "Save frame as PNG" }).click());
+    expect(frame.name).toBe("The ridge loop.png");
+    expect([frame.bytes.readUInt32BE(16), frame.bytes.readUInt32BE(20)]).toEqual([1920, 1080]);
+    await page.getByRole("radio", { name: "Poster" }).check();
+    await expect(main(page, "Save poster")).toBeEnabled();
+    await expect(ridge(page)).toHaveCount(0);
+    await settle(page, 900);
+    await shoot(page, "app-poster");
+    await tab(page, "Text").click();
+    await page.getByRole("textbox", { name: "Title" }).fill("Up <b>&</b> down");
+    const poster = await saved(page, () => main(page, "Save poster").click());
+    expect([poster.bytes.readUInt32BE(16), poster.bytes.readUInt32BE(20)]).toEqual([2480, 3508]);
+    await page.getByRole("radio", { name: "SVG" }).check();
+    const drawing = await saved(page, () => page.keyboard.press("ControlOrMeta+s"));
+    const text = drawing.bytes.toString("utf8");
+    expect(drawing.name).toMatch(/\.svg$/);
+    expect(text).toContain("Up &lt;b&gt;&amp;&lt;/b&gt; down");
+    expect(text).toContain("16.6");
+    expect(text).not.toContain("NaN");
+    // It opens as a picture, and has the shape of the paper.
+    const shape = await page.evaluate(async (source) => {
+      const image = new Image();
+      image.src = URL.createObjectURL(new Blob([source], { type: "image/svg+xml" }));
+      await image.decode();
+      image.style.cssText = "position:fixed;inset:0;height:100%;margin:auto;z-index:2147483647";
+      document.body.append(image);
+      return image.naturalWidth / image.naturalHeight;
+    }, text);
+    expect(shape).toBeCloseTo(1 / Math.SQRT2, 2);
+    await shoot(page, "app-poster-svg");
+    expect(problems).toEqual([]);
+  });
+
+  test("keeps the start and the finish out of every file", async ({ page }) => {
+    await editor(page);
+    const walk = hill();
+    await open(page, gpx(walk));
+    await expect(page.getByText("over-the-hill.gpx is open.")).toBeVisible();
+    await rested(page);
+    const inside = await saved(page, () => page.getByRole("button", { name: "Save route as GPX" }).click());
+    const kept = pointsOf(inside.bytes.toString("utf8"));
+    expect(kept.length).toBeGreaterThan(300);
+    for (const end of [walk[0], walk[walk.length - 1]]) expect(Math.min(...kept.map((spot) => metresBetween(spot, end)))).toBeGreaterThan(195);
+    expect(Math.max(...kept.map((spot) => Math.min(metresBetween(spot, walk[0]), metresBetween(spot, walk[walk.length - 1]))))).toBeGreaterThan(2000);
+    // A larger circle, then none at all: said clearly, and only until the next file.
+    await page.getByRole("spinbutton", { name: "Hidden within" }).fill("900");
+    await expect(page.getByRole("button", { name: "900 m around start and finish hidden" })).toBeVisible();
+    await page.getByRole("checkbox", { name: "Hide where the route begins and ends" }).uncheck();
+    await expect(page.getByText("Everybody who sees the video can see where this route begins and ends.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start and finish are visible" })).toBeVisible();
+    const outside = await saved(page, () => page.getByRole("button", { name: "Save route as GPX" }).click());
+    expect(pointsOf(outside.bytes.toString("utf8"))).toHaveLength(walk.length);
+    await open(page, gpx(hill(300), "Again", "again.gpx"));
+    await expect(page.getByText("again.gpx is open.")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Hide where the route begins and ends" })).toBeChecked();
+    // Circles that swallow the whole route leave nothing to show, and say so.
+    await page.getByRole("spinbutton", { name: "Hidden within" }).fill("2000");
+    const short = hill().slice(0, 40);
+    await open(page, gpx(short, "Short", "short.gpx"));
+    await expect(page.getByRole("heading", { name: "Nothing left to show" })).toBeVisible();
+    await shoot(page, "app-nothing-left");
+    await expect(main(page)).toBeDisabled();
+    const halve = page.getByRole("button", { name: "Halve the circles" });
+    while (await halve.isVisible()) await halve.click();
+    await expect(main(page)).toBeEnabled({ timeout: 15_000 });
+    await expect(page.getByRole("checkbox", { name: "Hide where the route begins and ends" })).toBeChecked();
+  });
+
+  test("puts photos where they were taken", async ({ page }) => {
+    const problems = watch(page);
+    await editor(page);
+    const walk = hill();
+    await open(page, gpx(walk));
+    await rested(page);
+    await tab(page, "Photos").click();
+    const there = walk[160];
+    const files = [
+      await photo(page, "position.jpg", "#7a5c3e", { lat: there.lat, lon: there.lon }),
+      await photo(page, "time.jpg", "#3e7a5c", { taken: "2026:05:01 10:50:00", zone: "+02:00" }),
+      await photo(page, "unknown.jpg", "#5c3e7a"),
+    ];
+    await choose(page, page.getByRole("button", { name: "Add photos" }), ...files);
+    const list = page.getByRole("tabpanel").getByRole("listitem");
+    await expect(list).toHaveCount(3);
+    await expect(list.nth(0)).toContainText("Placed by its position");
+    await expect(list.nth(1)).toContainText("Placed by its time");
+    await expect(list.nth(2)).toContainText("Placed by hand");
+    await expect(page.getByText("Nothing in the file says where it was taken.")).toBeVisible();
+    // The first one was taken after 40 % of the way, the second one after 50 minutes of 66.
+    const places = await list.getByRole("spinbutton").evaluateAll((fields: HTMLInputElement[]) => fields.map((field) => Number(field.value)));
+    const whole = metresBetween(walk[0], walk[399]) / 1000;
+    expect(places[0] / whole).toBeGreaterThan(0.33);
+    expect(places[0] / whole).toBeLessThan(0.47);
+    expect((50 * 60) / ((walk[399].time ?? 0) - setOut)).toBeGreaterThan(0.7);
+    expect(places[1]).toBeGreaterThan(places[0] + 2);
+    await list.nth(0).getByRole("textbox", { name: "Caption" }).fill("Wet feet");
+    await settle(page, 700);
+    await shoot(page, "app-photos");
+    // Moved along the profile with the keys, and thrown away with Undo at hand.
+    const post = page.getByRole("button", { name: /^Photo Wet feet at/ });
+    await post.focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect(list.nth(0)).toContainText("Placed by hand");
+    await page.getByRole("button", { name: "Remove the photo Wet feet" }).click();
+    await expect(list).toHaveCount(2);
+    await page.locator(".k-toast").getByRole("button", { name: "Undo" }).click();
+    await expect(list).toHaveCount(3);
+    expect(problems).toEqual([]);
+  });
+
+  test("lets two tracks race", async ({ page }) => {
+    await editor(page);
+    await tab(page, "Race").click();
+    await page.getByRole("button", { name: "Race the shepherd’s dog" }).click();
+    await expect(page.getByRole("table").getByRole("row")).toHaveCount(3);
+    await expect(page.getByRole("tabpanel")).toContainText(/Ahead at the finish: .+, by \d+:\d\d(:\d\d)?\./);
+    await settle(page, 900);
+    await shoot(page, "app-race");
+    await page.getByRole("button", { name: "Stop the race" }).click();
+    await open(page, gpx(hill()));
+    await rested(page);
+    await tab(page, "Race").click();
+    await choose(page, page.getByRole("button", { name: "Open a second track" }), gpx(hill(400, { slower: 1.25 }), "Last year", "last-year.gpx"));
+    await expect(page.getByRole("textbox", { name: "The blue line is" })).toHaveValue("Last year");
+    // Four hundred points, ten seconds apart, and a quarter longer.
+    await expect(page.getByRole("tabpanel")).toContainText(/Ahead at the finish: You, by 1[45]:\d\d\./);
+    await choose(page, page.getByRole("button", { name: "Open another" }), gpx(hill().map((spot) => ({ ...spot, lat: spot.lat - 12 })), "Elsewhere", "elsewhere.gpx"));
+    await expect(page.getByText("The second track is far away from the first. A race needs two tracks of the same place.")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "The blue line is" })).toHaveValue("Last year");
+  });
+
+  test("explains files it cannot use, and keeps the work", async ({ page }) => {
+    const problems = watch(page);
+    await editor(page);
+    await open(page, gpx(hill()));
+    await rested(page);
+    const named = (name: string, content: string): Sample => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(content) });
+    const wrong: [Sample, RegExp][] = [
+      [named("empty.gpx", ""), /This file is empty\./],
+      [named("letter.gpx", "Dear diary, today I walked very far."), /Choose a GPX, TCX, KML, GeoJSON or FIT file/],
+      [named("broken.gpx", '<?xml version="1.0"?><gpx><trk><trkseg><trkpt lat="1" lon="2">'), /No route was found in this file/],
+      [named("bomb.gpx", '<?xml version="1.0"?><!DOCTYPE gpx [<!ENTITY a "aaaa">]><gpx><trk><name>&a;</name></trk></gpx>'), /Could not read this XML file/],
+      [named("numbers.geojson", '{"type":"LineString","coordinates":[[1e9,2],[3,4]]}'), /coordinates/],
+      [gpx([hill()[0]], "One", "one-point.gpx"), /No route was found in this file/],
+      [gpx([hill()[0], hill()[0], hill()[0]], "Still", "standing-still.gpx"), /no measurable distance/],
+    ];
+    for (const [file, message] of wrong) {
+      await open(page, file);
+      const toast = page.locator(".k-toast").filter({ hasText: file.name });
+      await expect(toast).toContainText(message);
+      await expect(toast).not.toContainText(/undefined|\[object|TypeError|SyntaxError/);
+      await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
+    }
+    await shoot(page, "app-wrong-file");
+    await expect(main(page)).toBeEnabled();
+    expect(problems).toEqual([]);
+  });
+
+  test("opens the archive of a watch, and lets people choose a tour in it", async ({ page }) => {
+    await editor(page);
+    await open(page, zip("export.zip", [gpx(hill(), "", "morning.gpx"), gpx(hill(300, { start: setOut + 86_400 }), "Evening round", "evening.gpx")]));
+    await expect(page.getByText("export.zip is open.")).toBeVisible();
+    await rested(page);
+    const tour = page.getByRole("combobox", { name: "Track", exact: true });
+    await expect(tour.getByRole("option")).toHaveText([/^morning \(/, /^Evening round \(/]);
+    await tour.selectOption({ index: 1 });
+    await expect(page.getByRole("tabpanel")).toContainText("300");
+    await tab(page, "Text").click();
+    await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Evening round");
+    await open(page, zip("holiday.zip", [{ name: "photo.txt", mimeType: "text/plain", buffer: Buffer.from("Wish you were here") }]));
+    await expect(page.locator(".k-toast").filter({ hasText: "holiday.zip" })).toContainText("No route was found in this file.");
+  });
+
+  test("finds the work again after a reload", async ({ page }) => {
+    await editor(page);
+    await open(page, gpx(hill()));
+    await rested(page);
+    await tab(page, "Text").click();
+    await page.getByRole("textbox", { name: "Title" }).fill("Before breakfast");
+    await page.getByRole("radio", { name: "1:1, square" }).check();
+    await page.getByRole("combobox", { name: "Size" }).selectOption("1440p");
+    await expect(page.getByText("Kept in this browser")).toBeVisible();
+    await page.waitForTimeout(900);
+    await page.reload();
+    await rested(page);
+    await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
+    await expect(page.getByRole("radio", { name: "1:1, square" })).toBeChecked();
+    await expect(page.getByRole("combobox", { name: "Size" })).toHaveValue("1440p");
+    await tab(page, "Text").click();
+    await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Before breakfast");
+    // The sample from the home page comes on top of it, not instead of it.
+    await page.goto("/");
+    await settle(page);
+    await page.getByRole("button", { name: "Open this route in the editor" }).click();
+    await expect(page.locator(".bar-name strong")).toHaveText("Sample trail", { timeout: 20_000 });
+    await page.getByRole("button", { name: "Back to it" }).click();
+    await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
+  });
+
+  test("can be used with the keyboard alone", async ({ page }) => {
+    await editor(page);
+    await ridge(page).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(ridge(page)).toHaveAttribute("aria-valuenow", "37");
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+    await expect.poll(() => placeOf(page)).toBeGreaterThan(37);
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
+    await tab(page, "Route").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(tab(page, "Map")).toBeFocused();
+    await expect(page.getByRole("radiogroup", { name: "Map colours" })).toBeVisible();
+    await page.keyboard.press("End");
+    await expect(page.getByRole("heading", { name: "Two tracks, one start" })).toBeVisible();
+    // Without the focus on anything, the arrows walk and F lays the map flat.
+    await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const before = await placeOf(page);
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => placeOf(page)).toBe(before - 1);
+    await page.keyboard.press("f");
+    await tab(page, "Map").click();
+    await expect(page.getByRole("radio", { name: "Flat" })).toBeChecked();
+    await settle(page, 700);
+    await shoot(page, "app-flat");
+  });
+
+  test("stays awake while it reads a very long recording", async ({ page }) => {
+    test.setTimeout(120_000);
+    await editor(page);
+    await page.evaluate(() => {
+      const gaps = window as unknown as { longest: number };
+      gaps.longest = 0;
+      let last = performance.now();
+      const beat = () => {
+        const now = performance.now();
+        gaps.longest = Math.max(gaps.longest, now - last);
+        last = now;
+        setTimeout(beat, 20);
+      };
+      beat();
+    });
+    await open(page, gpx(hill(120_000).map(({ lat, lon, ele }, index) => ({ lat, lon, ele, time: setOut + index }))));
+    await expect(page.getByText("over-the-hill.gpx is open.")).toBeVisible({ timeout: 60_000 });
+    await expect(main(page)).toBeEnabled({ timeout: 30_000 });
+    const longest = await page.evaluate(() => (window as unknown as { longest: number }).longest);
+    console.log(`Longest pause while reading 120,000 points: ${Math.round(longest)} ms`);
+    expect(longest).toBeLessThan(2500);
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("opens, edits, undoes and saves", async ({ page }) => {
+    test.setTimeout(120_000);
+    const problems = watch(page);
+    await editor(page);
+    await shoot(page, "app-phone-route");
+    await expect(page.getByRole("radio", { name: "4:5, for feeds" })).toBeChecked();
+    for (const [name, shot] of [
+      ["Map", "map"],
+      ["Text", "text"],
+      ["Photos", "photos"],
+      ["Race", "race"],
+    ]) {
+      await tab(page, name).tap();
+      await page.waitForTimeout(250);
+      await shoot(page, `app-phone-${shot}`);
+      expect(await overflow(page)).toEqual([]);
+    }
+    await tab(page, "Text").tap();
+    await page.getByRole("textbox", { name: "Title" }).fill("On the train home");
+    await page.getByRole("button", { name: "Undo", exact: true }).tap();
+    await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("The ridge loop");
+    const box = await ridge(page).boundingBox();
+    if (!box) throw new Error("No ridge");
+    await page.touchscreen.tap(box.x + box.width * 0.7, box.y + box.height * 0.8);
+    await expect(ridge(page)).toHaveAttribute("aria-valuenow", "70");
+    // Length, size and format unfold above the button that saves.
+    await expect(page.getByRole("combobox", { name: "Size" })).toBeHidden();
+    await page.locator(".export-summary").tap();
+    await page.getByRole("combobox", { name: "Size" }).selectOption("720p");
+    await page.waitForTimeout(250);
+    await shoot(page, "app-phone-export");
+    const frame = await saved(page, () => page.getByRole("button", { name: "Save frame as PNG" }).tap());
+    expect([frame.bytes.readUInt32BE(16), frame.bytes.readUInt32BE(20)]).toEqual([720, 900]);
+    await open(page, gpx(hill()));
+    await expect(page.getByText("over-the-hill.gpx is open.")).toBeVisible({ timeout: 20_000 });
+    await rested(page);
+    await shoot(page, "app-phone-own");
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe("the other pages", () => {
+  test("show what is kept in this browser, clear it, and bring it back", async ({ page }) => {
+    const problems = watch(page);
+    const nothing = page.getByText("At the moment, no work is kept in this browser.");
+    await page.goto("/privacy/");
+    await expect(nothing).toBeVisible();
+    await editor(page);
+    await open(page, gpx(hill()));
+    await rested(page);
+    await expect(page.getByText("Kept in this browser")).toBeVisible();
+    await page.waitForTimeout(900);
+    await page.goto("/privacy/");
+    const work = page.locator(".kept-here strong");
+    await expect(work).toHaveText("over-the-hill");
+    await settle(page);
+    await shoot(page, "app-privacy-kept");
+    await page.getByRole("button", { name: "Clear saved work" }).click();
+    await expect(nothing).toBeVisible();
+    await page.locator(".k-toast").getByRole("button", { name: "Undo" }).click();
+    await expect(work).toHaveText("over-the-hill");
+    await page.getByRole("button", { name: "Clear saved work" }).click();
+    await expect(nothing).toBeVisible();
+    await editor(page);
+    await expect(page.locator(".bar-name strong")).toHaveText("Sample trail");
+    expect(problems).toEqual([]);
+  });
+
+  test("guess other mountains around the same heights", async ({ page }) => {
+    await page.goto("/guide/");
+    const map = page.getByRole("img", { name: /^The same route on a relief map/ });
+    await map.scrollIntoViewIfNeeded();
+    await settle(page, 2500);
+    const first = await pixels(map);
+    await shoot(page, "app-guide-guess");
+    await page.getByRole("button", { name: "Guess again" }).click();
+    await expect.poll(() => pixels(map)).not.toBe(first);
+    await expect(page.locator(".pairs kbd").first()).toBeVisible();
+  });
+
+  test("turn people round who went the wrong way", async ({ page }) => {
+    const response = await page.goto("/shortcut/through-the-bog/");
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("This path is not on the map");
+    await settle(page);
+    await shoot(page, "app-wrong-way");
+    await page.getByRole("link", { name: "Back to the start" }).click();
+    await expect(page).toHaveURL(/\.localhost:4173\/$/);
+  });
+});
+
+test.describe("the look of it", () => {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`shows every panel (${scheme})`, async ({ page }) => {
+      test.setTimeout(100_000);
+      await page.emulateMedia({ colorScheme: scheme });
+      await editor(page);
+      await tab(page, "Map").click();
+      await page.getByRole("radio", { name: "Slope" }).check();
+      await settle(page, 700);
+      await shoot(page, `app-map-${scheme}`);
+      for (const name of ["Text", "Photos", "Race", "Route"]) {
+        await tab(page, name).click();
+        await settle(page, 300);
+        await shoot(page, `app-${name.toLowerCase()}-${scheme}`);
+        const { violations } = await new AxeBuilder({ page }).include(".editor").analyze();
+        expect(violations.filter(({ impact }) => impact === "serious" || impact === "critical").map(({ id, nodes }) => `${name}: ${id} ${nodes[0]?.target.join(" ")}`)).toEqual([]);
+      }
+      await page.getByRole("radio", { name: "Poster" }).check();
+      await settle(page, 900);
+      await shoot(page, `app-poster-${scheme}`);
+    });
+  }
+
+  for (const lang of ["de", "ar", "ja"]) {
+    test(`fits into ${lang}`, async ({ page }) => {
+      await page.goto(`/editor/?lang=${lang}`);
+      await expect(page.locator("html")).toHaveAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+      await settle(page, 4000);
+      await shoot(page, `app-${lang}`);
+      expect(await overflow(page)).toEqual([]);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await settle(page, 600);
+      await shoot(page, `app-${lang}-phone`);
+      expect(await overflow(page)).toEqual([]);
+    });
+  }
+});

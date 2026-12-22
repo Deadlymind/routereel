@@ -52,7 +52,7 @@ export function RoutePanel({ project, made, edit, onOpen, onSample, onReverse, o
             <FolderOpen size={18} strokeWidth={2} aria-hidden="true" />
             Open GPS file
           </button>
-          <small className="hint">GPX, TCX, FIT, KML or GeoJSON, up to 25 MB</small>
+          <small className="hint">GPX, TCX, FIT, KML or GeoJSON, also zipped, up to 25 MB</small>
         </section>
       )}
       <section className="part">

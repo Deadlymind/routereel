@@ -114,7 +114,16 @@ export function ridgeLine(route: Route, count: number): Float32Array {
     }
     heights[at] = seen > 1 ? sum / seen : momentAt(route, (route.length * at) / (count - 1)).z;
   }
-  return heights;
+  // Satellites are bad at heights. Without this a flat road looks like a comb.
+  const read = (at: number) => heights[clamp(at, 0, count - 1)];
+  return heights.map((height, at) => (read(at - 2) + read(at + 2) + 2 * (read(at - 1) + read(at + 1)) + 3 * height) / 9);
+}
+
+/** The height of a profile at a share of the way. */
+export function ridgeAt(heights: ArrayLike<number>, share: number): number {
+  const spot = clamp(share) * (heights.length - 1);
+  const index = Math.min(heights.length - 2, Math.floor(spot));
+  return mix(heights[index], heights[index + 1], spot - index);
 }
 
 /** Heights on the picture. A route without hills must not look like the Alps. */
@@ -123,6 +132,15 @@ export function ridgeScale(route: Route, words: Words, foot: number, peak: numbe
   const least = words.units === "km" ? 60 : 200 * 0.3048;
   const range = Math.max((route.high ?? 0) - low, least);
   return (height) => mix(foot, peak, 0.12 + (0.88 * (height - low)) / range);
+}
+
+function titleBox(surface: Surface, scene: Scene, { unit, margin }: Layout): Box | undefined {
+  const { title, note, words } = scene;
+  const block = titleBlock(surface, title, headRoom(surface, surface.width > surface.height * 1.2, margin, Boolean(scene.scale && scene.look.legend) || Boolean(scene.rival)), unit);
+  if (!block.lines.length && !note.trim()) return undefined;
+  const width = Math.max(...block.lines.map((line) => surface.measure(line, block.size, 800)), note.trim() ? surface.measure(note.trim(), 31 * unit, 560) : 0);
+  const height = block.lines.length * block.size * 1.02 + (note.trim() ? 44 * unit : 0);
+  return { x: words.rtl ? surface.width - margin - width : margin, y: margin, width, height };
 }
 
 function drawTitle(surface: Surface, scene: Scene, { unit, margin }: Layout): number {
@@ -223,17 +241,13 @@ function drawRace(surface: Surface, scene: Scene, { unit, margin }: Layout, top:
   });
 }
 
-/** The line of the profile between two shares of the way. */
-export function ridgeCurve(heights: Float32Array, y: (height: number) => number, width: number, from: number, to: number): number[] {
+/** The line of the profile between two shares of the way, drawn from `x` over `width`. */
+export function ridgeCurve(heights: Float32Array, y: (height: number) => number, { x, width }: Pick<Box, "x" | "width">, from: number, to: number): number[] {
   const last = heights.length - 1;
-  const at = (share: number) => {
-    const spot = clamp(share) * last;
-    const index = Math.min(last - 1, Math.floor(spot));
-    return y(mix(heights[index], heights[index + 1], spot - index));
-  };
-  const points: number[] = [from * width, at(from)];
-  for (let index = Math.ceil(from * last + 1e-6); index < to * last; index += 1) points.push((index / last) * width, y(heights[index]));
-  points.push(to * width, at(to));
+  const at = (share: number) => y(ridgeAt(heights, share));
+  const points: number[] = [x + from * width, at(from)];
+  for (let index = Math.ceil(from * last + 1e-6); index < to * last; index += 1) points.push(x + (index / last) * width, y(heights[index]));
+  points.push(x + to * width, at(to));
   return points;
 }
 
@@ -246,29 +260,31 @@ function drawBand(surface: Surface, scene: Scene, layout: Layout, metres: number
   const share = metres / route.length;
   const y = ridgeScale(route, words, foot, peak);
   const heights = profile ? ridgeLine(route, Math.min(480, Math.max(80, Math.round(width / (4 * unit))))) : null;
-  const top = heights ? ridgeCurve(heights, y, width, 0, 1) : [0, foot, width, foot];
+  // The marker has to be seen whole at the start and at the finish. Beyond them the ridge runs on level.
+  const rail = { x: margin, width: width - margin * 2 };
+  const place = (way: number): [number, number] => [rail.x + clamp(way / route.length) * rail.width, heights ? y(ridgeAt(heights, way / route.length)) : foot];
+  const line = heights ? ridgeCurve(heights, y, rail, 0, 1) : [rail.x, foot, rail.x + rail.width, foot];
+  const top = [0, line[1], ...line, width, line[line.length - 1]];
   surface.fill(polygon(...top, width, height, 0, height), still, sheet.ridge);
   if (heights) {
     // The way already walked shines on the ridge. What lies ahead is only its edge.
     surface.stroke(outline([Float32Array.from(top)], false), still, { colour: sheet.ridgeQuiet, width: 2 * unit, alpha: 0.55 });
     if (share > 0) {
-      const walked = outline([Float32Array.from(ridgeCurve(heights, y, width, 0, Math.max(share, 1e-4)))], false);
+      const walked = outline([Float32Array.from(ridgeCurve(heights, y, rail, 0, Math.max(share, 1e-4)))], false);
       surface.stroke(walked, still, { colour: sheet.casing, width: 11 * unit });
       surface.stroke(walked, still, { colour: sheet.route, width: 6.5 * unit });
     }
     for (const print of scene.prints) {
-      const x = (print.metres / route.length) * width;
-      const at = y(momentAt(route, print.metres).z);
+      const [x, at] = place(print.metres);
       const r = 6.5 * unit;
       surface.fill(polygon(x - r, at - r, x + r, at - r, x + r, at + r, x - r, at + r), still, sheet.ridgeInk);
     }
-    if (scene.rival) drawMarker(surface, clamp(rivalMetres / route.length) * width, y(momentAt(route, rivalMetres).z), unit, sheet.rival, sheet.ridgeInk, 0.8);
-    drawMarker(surface, share * width, y(momentAt(route, metres).z), unit, sheet.route, sheet.ridgeInk, 0.9);
   } else {
     surface.stroke(outline([Float32Array.from([0, foot, width, foot])], false), still, { colour: sheet.ridgeQuiet, width: 3 * unit, alpha: 0.5 });
-    if (share > 0) surface.stroke(outline([Float32Array.from([0, foot, share * width, foot])], false), still, { colour: sheet.route, width: 8 * unit });
-    drawMarker(surface, share * width, foot, unit, sheet.route, sheet.ridgeInk, 0.9);
+    if (share > 0) surface.stroke(outline([Float32Array.from([rail.x, foot, ...place(metres)])], false), still, { colour: sheet.route, width: 8 * unit });
   }
+  if (scene.rival) drawMarker(surface, ...place(rivalMetres), unit, sheet.rival, sheet.ridgeInk, 0.8);
+  drawMarker(surface, ...place(metres), unit, sheet.route, sheet.ridgeInk, 0.9);
   if (!figures.length) return;
   const now = momentAt(route, metres);
   const ended = finish > 0.5;
@@ -315,6 +331,8 @@ export function meanOf(route: Route, values: Float32Array | null): number {
 export type Prepared = {
   readonly layout: Layout;
   readonly whole: View;
+  /** Where the title stands. Names that come too close to it fade out. */
+  readonly title?: Box;
   /** Where the names stand, one for every sign. */
   readonly sides: readonly (Side | null)[];
 };
@@ -324,7 +342,7 @@ export function prepareFrame(surface: Surface, scene: Scene): Prepared {
   // The title and what stands beside it. Below the free part begins the profile.
   const head: Box = { x: 0, y: 0, width: surface.width, height: Math.max(0, layout.free.y - 12 * layout.unit) };
   const band: Box = { x: 0, y: layout.peak, width: surface.width, height: surface.height };
-  return { layout, whole, sides: placeNames(surface, scene, whole, layout.unit, [head, band]) };
+  return { layout, whole, title: titleBox(surface, scene, layout), sides: placeNames(surface, scene, whole, layout.unit, [head, band]) };
 }
 
 /** For maps that are a part of the page and not a whole picture. */
@@ -365,7 +383,7 @@ export type Frame = {
 
 /** The land with everything that lies on it. Returns the view it was drawn with. */
 export function drawMap(surface: Surface, { scene, tick, prepared, paintLand, focus = null, marker = true }: Frame): View {
-  const { layout, whole, sides } = prepared;
+  const { layout, whole, sides, title } = prepared;
   const { unit, free } = layout;
   const { look, sheet } = scene;
   const view = viewAt(scene, free, tick, whole);
@@ -375,7 +393,7 @@ export function drawMap(surface: Surface, { scene, tick, prepared, paintLand, fo
   const other = rivalAt(scene, tick.metres);
   drawRoute(surface, scene, view, tick.metres, unit, other, focus);
   if (look.marks) drawMarks(surface, scene, view, unit);
-  if (look.places) drawSigns(surface, scene, view, unit, sides);
+  if (look.places) drawSigns(surface, scene, view, unit, sides, title);
   const passed = 260 / Math.max(1, scene.route.length / 40);
   drawPins(surface, scene, view, tick.metres, unit, tick.pause?.index ?? null, (index) => soft((tick.metres - scene.prints[index].metres) / passed + (tick.pause ? 1 : 0) + tick.finish));
   if (!marker) return view;

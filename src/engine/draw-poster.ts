@@ -152,7 +152,7 @@ export function drawPoster(surface: Surface, { scene, plan, paintLand, focus }: 
   drawBar(surface, scene, plan);
 
   const profile = look.profile && route.z !== null;
-  const line = profile ? ridgeCurve(ridgeLine(route, Math.min(520, Math.max(90, Math.round(width / (4 * unit))))), ridgeScale(route, words, foot, peak), width, 0, 1) : [0, foot, width, foot];
+  const line = profile ? ridgeCurve(ridgeLine(route, Math.min(520, Math.max(90, Math.round(width / (4 * unit))))), ridgeScale(route, words, foot, peak), { x: 0, width }, 0, 1) : [0, foot, width, foot];
   surface.fill(polygon(...line, width, height, 0, height), still, sheet.ridge);
   if (profile) {
     const edge = outline([Float32Array.from(line)], false);

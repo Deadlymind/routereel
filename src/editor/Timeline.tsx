@@ -2,13 +2,13 @@
 import { LockKeyhole, LockKeyholeOpen, Pause, Play } from "lucide-react";
 import { useMemo, useRef } from "react";
 import type { Clock, Tick } from "@/engine/clock";
-import { ridgeLine } from "@/engine/draw-frame";
+import { ridgeAt, ridgeLine } from "@/engine/draw-frame";
 import { clamp } from "@/engine/numbers";
 import { momentAt, type Route } from "@/engine/route";
 import type { Words } from "@/engine/words";
 import { t } from "@/i18n";
 import { PhotoView } from "@/ui/PhotoView";
-import { Ridge, ridgeAt } from "@/ui/Ridge";
+import { Ridge } from "@/ui/Ridge";
 import type { Placed } from "./use-made";
 
 type Props = {

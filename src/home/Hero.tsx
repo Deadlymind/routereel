@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Box } from "@/engine/camera";
 import { ridgeLine } from "@/engine/draw-frame";
 import { clamp, mix, soft } from "@/engine/numbers";
-import { momentAt, type Route } from "@/engine/route";
+import { momentAt, pointAt, type Route } from "@/engine/route";
 import { makeScene, turned, startLook } from "@/engine/scene";
 import { quiet } from "@/engine/screen";
 import { wordsFor } from "@/engine/words";
@@ -187,11 +187,11 @@ export function Hero() {
             <FolderOpen size={21} strokeWidth={2} aria-hidden="true" />
             Open a GPS file
           </button>
-          <button type="button" className="link" onClick={() => enterEditor({ kind: "sample", metres: at * route.length, ...pose }).catch(() => location.assign("/editor/"))}>
+          <button type="button" className="link" onClick={() => enterEditor({ kind: "sample", point: pointAt(route, at * route.length), ...pose }).catch(() => location.assign("/editor/"))}>
             Open this route in the editor
           </button>
         </div>
-        <small>GPX, TCX, FIT, KML or GeoJSON, up to 25 MB</small>
+        <small>GPX, TCX, FIT, KML or GeoJSON, also zipped, up to 25 MB</small>
       </div>
       <div ref={floor} className="hero-floor">
         <Ridge

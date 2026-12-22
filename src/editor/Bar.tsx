@@ -34,7 +34,7 @@ const sheetsOfPaper: readonly { value: Paper; ratio: number }[] = [
 export function Bar({ project, edit, onOpen, undo, redo, canUndo, canRedo, kept }: Props) {
   const { sample, name, as, shape, paper } = project;
   return (
-    <div className="bar">
+    <div className="bar" data-invite={sample || undefined}>
       <button type="button" className="plain bar-open" onClick={onOpen}>
         <FolderOpen size={18} strokeWidth={2} aria-hidden="true" />
         Open GPS file

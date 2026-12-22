@@ -65,7 +65,7 @@ export function RacePanel({ project, made, edit, busy, onOpen, onDog }: Props) {
       {!other && <p className="hint alarm">The second track lies completely in the hidden circles, so it is not shown.</p>}
       {gap !== null ? (
         <p className="hint" data-user-content="">
-          {Math.abs(gap) < 1 ? t("Both arrive together.") : t("{name} arrives {time} earlier.", { name: names[gap > 0 ? 0 : 1], time: words.time(Math.abs(gap)) })}
+          {Math.abs(gap) < 1 ? t("Both arrive together.") : t("Ahead at the finish: {name}, by {time}.", { name: names[gap > 0 ? 0 : 1], time: words.time(Math.abs(gap)) })}
         </p>
       ) : (
         other && <p className="hint">One of the files has no times, so the markers are compared by distance.</p>

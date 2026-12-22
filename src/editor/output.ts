@@ -1,6 +1,6 @@
 // What a saved file is like. Kept beside the project, because nobody wants to undo a file format.
 import type { Container } from "@/engine/film/encode";
-import type { Size } from "./film";
+import type { Size } from "./film-size";
 
 export const papers = { A4: [2480, 3508], A3: [3508, 4961], A2: [4961, 7016] } as const;
 export type Output = {

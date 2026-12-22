@@ -139,8 +139,8 @@
   background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
 .cells label:has(:checked) {
-  background: var(--forest-high);
-  color: var(--on-forest);
+  background: var(--chosen);
+  color: var(--on-chosen);
 }
 .cells label:has(:focus-visible) {
   outline: 3px solid var(--route);
@@ -177,17 +177,14 @@
   content: "";
   width: 14px;
   height: 14px;
-  background: var(--on-forest);
+  background: var(--on-chosen);
   clip-path: polygon(9% 47%, 23% 34%, 41% 53%, 79% 12%, 93% 26%, 41% 81%);
   scale: 0;
   transition: scale 0.12s;
 }
 .check input:checked {
-  background: var(--forest-high);
-  border-color: var(--forest-high);
-}
-.dark .check input:checked {
-  border-color: var(--edge);
+  background: var(--chosen);
+  border-color: var(--chosen);
 }
 .check input:checked::after {
   scale: 1;

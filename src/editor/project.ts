@@ -2,7 +2,6 @@
 import type { Rhythm } from "@/engine/clock";
 import type { Tempo, Units } from "@/engine/colour";
 import { distance, middleOf } from "@/engine/geo";
-import { clamp } from "@/engine/numbers";
 import type { How } from "@/engine/photos";
 import { sampleFile, samplePhotoPoints } from "@/engine/sample";
 import { type Look, startLook } from "@/engine/scene";
@@ -122,5 +121,3 @@ export const switched = (project: Project, track: number, piece: number | null):
   pictures: track === project.track && piece === project.piece ? project.pictures : [],
   seed: seedOf(chosen(project.file, { track, piece, points: 0 })),
 });
-
-export const kept = (value: number, [low, high]: readonly [number, number]): number => clamp(value, low, high);

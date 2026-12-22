@@ -61,8 +61,8 @@
   min-width: 17px;
   padding-inline: 4px;
   border-radius: 2px;
-  background: var(--forest-high);
-  color: var(--on-forest);
+  background: var(--chosen);
+  color: var(--on-chosen);
   font-size: 12px;
   font-weight: 700;
   line-height: 17px;

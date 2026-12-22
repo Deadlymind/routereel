@@ -92,7 +92,8 @@ function drawSymbol(surface: Surface, { kind }: Sign, x: number, y: number, unit
 }
 
 /** Where a name stands, seen from its symbol. Water carries its name on itself. */
-export type Side = "right" | "left" | "below" | "above" | "on";
+export type Side = "right" | "left" | "upright" | "upleft" | "below" | "above" | "on";
+const beside: Record<Side, "left" | "right" | "center"> = { right: "left", upright: "left", left: "right", upleft: "right", below: "center", above: "center", on: "center" };
 
 function nameBox(surface: Surface, { words, land }: Scene, sign: Sign, view: View, unit: number, side: Side) {
   const [x, y] = onScreen(view, sign);
@@ -102,9 +103,11 @@ function nameBox(surface: Surface, { words, land }: Scene, sign: Sign, view: Vie
   const height = land && sign.kind === "summit" && sign.height !== null ? words.join(words.height(sign.height)) : "";
   const wide = Math.max(surface.measure(sign.name, size, weight), height ? surface.measure(height, size * 0.82, 560) : 0);
   const tall = height ? size * 1.95 : size;
-  const left = side === "right" ? x + 18 * unit : side === "left" ? x - 18 * unit - wide : x - wide / 2;
-  const top = side === "above" ? y - 21 * unit - tall : side === "below" ? y + 17 * unit : y - tall / 2;
-  return { x, y, left, top, wide, tall, size, weight, height, water };
+  const align = beside[side];
+  const gap = (side === "upright" || side === "upleft" ? 9 : 18) * unit;
+  const left = align === "left" ? x + gap : align === "right" ? x - gap - wide : x - wide / 2;
+  const top = side === "above" ? y - 21 * unit - tall : side === "below" ? y + 17 * unit : side === "upright" || side === "upleft" ? y - 9 * unit - tall : y - tall / 2;
+  return { x, y, left, top, wide, tall, size, weight, height, water, align };
 }
 
 /**
@@ -122,20 +125,20 @@ export function placeNames(surface: Surface, scene: Scene, view: View, unit: num
   const shared = (box: Box, left: number, top: number, wide: number, tall: number) => Math.max(0, Math.min(box.x + box.width, left + wide) - Math.max(box.x, left)) * Math.max(0, Math.min(box.y + box.height, top + tall) - Math.max(box.y, top));
   return signs.map((sign, index) => {
     if (sign.kind === "water") return "on";
-    const away: Side = symbols[index][0] >= middle ? "right" : "left";
+    const [away, higher]: Side[] = symbols[index][0] >= middle ? ["right", "upright"] : ["left", "upleft"];
     let best: Side | null = away;
     let least = Number.POSITIVE_INFINITY;
-    for (const side of ["right", "left", "below", "above"] as const) {
+    for (const side of ["right", "left", "upright", "upleft", "below", "above"] as const) {
       const { left, top, wide, tall } = nameBox(surface, scene, sign, view, unit, side);
       const area = wide * tall || 1;
       const over = Math.max(0, rim - left, left + wide + rim - surface.width) + Math.max(0, rim - top, top + tall + rim - surface.height);
-      let cost = side === away ? 0 : side === "left" || side === "right" ? 14 : 20;
+      let cost = side === away ? 0 : side === higher ? 9 : side === "left" || side === "right" ? 14 : 20;
       if (before[index] === side) cost -= 12;
       if (over > 0) cost += 1000 + over / unit;
       for (const box of avoid) if (shared(box, left - rim, top - rim, wide + rim * 2, tall + rim * 2) > 0) cost += 600 + (shared(box, left, top, wide, tall) / area) * 300;
       for (const box of taken) cost += (shared(box, left, top, wide, tall) / area) * 300;
       for (const [other, [x, y]] of symbols.entries()) if (other !== index && x > left - rim && x < left + wide + rim && y > top - rim && y < top + tall + rim) cost += 60;
-      for (const [x, y] of way) if (x > left - rim && x < left + wide + rim && y > top - rim && y < top + tall + rim) cost += 4;
+      for (const [x, y] of way) if (x > left - rim && x < left + wide + rim && y > top - rim && y < top + tall + rim) cost += 9;
       if (cost < least) {
         least = cost;
         best = side;
@@ -151,22 +154,26 @@ export function placeNames(surface: Surface, scene: Scene, view: View, unit: num
 }
 
 /** Names of places, with the symbol of what they are. */
-export function drawSigns(surface: Surface, scene: Scene, view: View, unit: number, sides: readonly (Side | null)[]): void {
+export function drawSigns(surface: Surface, scene: Scene, view: View, unit: number, sides: readonly (Side | null)[], title?: Box): void {
   const { sheet, signs } = scene;
   const taken: Box[] = [];
   signs.forEach((sign, index) => {
     const side = sides[index] ?? null;
-    const { x, y, left, top, wide, tall, size, weight, height, water } = nameBox(surface, scene, sign, view, unit, side ?? "right");
+    const { x, y, left, top, wide, tall, size, weight, height, water, align } = nameBox(surface, scene, sign, view, unit, side ?? "right");
     if (x < -60 * unit || y < -40 * unit || x > surface.width + 60 * unit || y > surface.height + 40 * unit) return;
     if (taken.some((box) => left < box.x + box.width && left + wide > box.x && top < box.y + box.height && top + tall > box.y)) return;
     drawSymbol(surface, sign, x, y, unit, sheet.ink, sheet.halo);
-    if (!side) return;
+    // A name that leaves the picture or runs under the title fades out in time. Half a word looks like a mistake.
+    const rim = 8 * unit;
+    const out = Math.max(rim - left, left + wide + rim - surface.width, rim - top, top + tall + rim - surface.height);
+    const under = title ? Math.min(title.x + title.width - left, left + wide - title.x, title.y + title.height - top, top + tall - title.y) : 0;
+    const alpha = (1 - soft(out / (34 * unit))) * (1 - soft(under / (26 * unit)));
+    if (!side || alpha < 0.02) return;
     taken.push({ x: left, y: top, width: wide, height: tall });
-    const align = side === "right" ? "left" : side === "left" ? "right" : "center";
-    const at = side === "right" ? left : side === "left" ? left + wide : x;
+    const at = align === "left" ? left : align === "right" ? left + wide : x;
     const halo = water ? sheet.water : sheet.halo;
-    surface.text(sign.name, at, top + size * 0.855, { size, weight, colour: water ? blend(sheet.shore, sheet.ink, 0.45) : sheet.ink, align, halo, haloWidth: 6 * unit });
-    if (height) surface.text(height, at, top + size * 1.755, { size: size * 0.82, weight: 560, colour: sheet.ink, align, halo, haloWidth: 6 * unit, tabular: true });
+    surface.text(sign.name, at, top + size * 0.855, { size, weight, colour: water ? blend(sheet.shore, sheet.ink, 0.45) : sheet.ink, align, halo, haloWidth: 6 * unit, alpha });
+    if (height) surface.text(height, at, top + size * 1.755, { size: size * 0.82, weight: 560, colour: sheet.ink, align, halo, haloWidth: 6 * unit, tabular: true, alpha });
   });
 }
 

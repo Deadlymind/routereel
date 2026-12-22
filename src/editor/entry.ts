@@ -6,8 +6,8 @@ import type { Project } from "./project";
 
 export type Entry =
   | { readonly kind: "file"; readonly file: File }
-  /** The sample, at the place and from the side where the visitor left it. */
-  | { readonly kind: "sample"; readonly metres: number; readonly tilt: number; readonly turn: number };
+  /** The sample, at the point and from the side where the visitor left it. */
+  | { readonly kind: "sample"; readonly point: number; readonly tilt: number; readonly turn: number };
 
 const key = "routereel-entry";
 type Kept = { at: number; entry: Entry };
@@ -31,4 +31,4 @@ export async function takeEntry(): Promise<Entry | null> {
   await removeKey(key).catch(() => undefined);
   return Date.now() - kept.at < 600_000 ? kept.entry : null;
 }
-export const routeFiles = ".gpx,.tcx,.fit,.kml,.geojson,.json,.xml,.gz,application/gpx+xml,application/octet-stream";
+export const routeFiles = ".gpx,.tcx,.fit,.kml,.kmz,.geojson,.json,.xml,.gz,.zip,application/gpx+xml,application/zip,application/octet-stream";

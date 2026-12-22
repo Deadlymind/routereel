@@ -22,6 +22,13 @@ export type TrackFile = { readonly tracks: readonly Track[]; readonly stops: rea
 
 export const mostPoints = 250_000;
 
+/** Whether somebody got anywhere in it. */
+export function moves({ lat, lon, pieces }: Pick<Track, "lat" | "lon" | "pieces">): boolean {
+  const fresh = new Set(pieces);
+  for (let at = 1; at < lat.length; at += 1) if (!fresh.has(at) && (lat[at] !== lat[at - 1] || lon[at] !== lon[at - 1])) return true;
+  return false;
+}
+
 /** Collects points while a file is being read. */
 export class TrackBuilder {
   name: string;
@@ -65,12 +72,17 @@ export class TrackBuilder {
 
   /** Null when there is no line in it. */
   build(): Track | null {
-    // A piece of one point draws nothing.
-    const keep: [from: number, to: number][] = [];
+    // A piece of one point draws nothing, and neither does one in which nobody moved.
+    const long: [from: number, to: number][] = [];
     this.pieces.forEach((from, index) => {
       const to = this.pieces[index + 1] ?? this.lat.length;
-      if (to - from >= 2) keep.push([from, to]);
+      if (to - from >= 2) long.push([from, to]);
     });
+    const moving = long.filter(([from, to]) => {
+      for (let at = from + 1; at < to; at += 1) if (this.lat[at] !== this.lat[from] || this.lon[at] !== this.lon[from]) return true;
+      return false;
+    });
+    const keep = moving.length ? moving : long;
     const count = keep.reduce((sum, [from, to]) => sum + to - from, 0);
     if (count < 2) return null;
     if (count > mostPoints) throw new ToolError("Choose a track with 2 to 250,000 points.");
