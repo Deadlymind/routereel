@@ -6,6 +6,7 @@ import { useRef } from "react";
 import { LanguageMenu } from "@/app/language";
 import { product } from "@/app/product";
 import { Kit, LoadoutButton } from "@/kit";
+import { ridgePath } from "./ridge-path";
 import "./shell.css";
 
 const pages = [
@@ -51,6 +52,9 @@ function Frame({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       <footer className="site-foot">
+        <svg className="foot-ridge" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d={`${ridgePath}V101H0Z`} />
+        </svg>
         <p>
           <LockKeyhole size={17} strokeWidth={2} aria-hidden="true" />
           <span>Files stay on your device</span>

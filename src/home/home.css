@@ -8,10 +8,11 @@
 }
 
 .hero {
+  --tall: 150px;
   position: relative;
   display: grid;
   grid-template-rows: 1fr auto;
-  min-height: min(100svh, 1080px);
+  min-height: min(100svh, 1120px);
   overflow: clip;
   background: var(--paper);
 }
@@ -26,13 +27,14 @@
 .hero-map:active {
   cursor: grabbing;
 }
+/* The space below the words is as high as the signpost, so its boards never pass over a button. */
 .hero-words {
   position: relative;
   z-index: 1;
   align-self: center;
-  width: min(39vw, 620px);
+  width: min(39.5vw, 640px);
   margin-inline-start: var(--gutter);
-  padding-block: 92px 36px;
+  padding-block: 82px 88px;
   pointer-events: none;
 }
 .hero-words :is(a, button) {
@@ -47,22 +49,22 @@
     0 0 20px var(--paper);
 }
 .hero h1 {
-  font-size: clamp(42px, 6vw, 92px);
+  font-size: clamp(42px, min(5.75vw, 10svh), 96px);
   line-height: 0.95;
   letter-spacing: -0.032em;
 }
 .hero-words p {
-  margin-top: 24px;
+  margin-top: 20px;
   max-width: 33em;
-  font-size: clamp(17px, 1.32vw, 20px);
-  line-height: 1.5;
+  font-size: clamp(17px, 1.3vw, 20px);
+  line-height: 1.48;
 }
 .hero-doors {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px 26px;
-  margin-top: 30px;
+  gap: 12px 26px;
+  margin-top: 24px;
 }
 .hero-doors .link {
   min-height: 44px;
@@ -70,41 +72,31 @@
 }
 .hero-words small {
   display: block;
-  margin-top: 14px;
+  margin-top: 10px;
   font-size: 15px;
   color: var(--muted);
 }
 .hero-floor {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   pointer-events: none;
 }
 .hero-floor :is(.ridge, button, .choice) {
   pointer-events: auto;
 }
-.hero-view {
-  position: absolute;
-  z-index: 3;
-  bottom: 24px;
-  inset-inline-end: var(--gutter);
-}
 .hero-foot {
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 88px;
-  padding: 10px var(--gutter) 18px;
+  min-height: 84px;
+  padding: 8px var(--gutter) 20px;
   background: var(--forest);
   color: var(--on-forest);
 }
 .hero-foot p {
+  margin-inline-end: auto;
   font-weight: 600;
   line-height: 1.3;
-}
-.hero-foot .hero-name {
-  margin-inline: auto;
-  color: var(--on-forest-muted);
-  font-weight: 500;
 }
 .round {
   flex: none;
@@ -120,69 +112,453 @@
   background: var(--on-forest);
   color: var(--forest);
 }
-.hero-foot :focus-visible {
+:is(.hero-foot, .films) :focus-visible {
   outline-color: var(--on-forest);
 }
-.hero-floor .cells {
+.hero-foot .cells {
   border-color: var(--on-forest-muted);
-  background: var(--forest);
-  color: var(--on-forest);
+  background: transparent;
 }
-.hero-floor .cells label + label {
+.hero-foot .cells label + label {
   border-color: var(--on-forest-muted);
 }
-.hero-floor .cells label:has(:checked) {
+.hero-foot .cells label:has(:checked) {
   background: var(--on-forest);
   color: var(--forest);
 }
-.hero-floor .cells label:has(:focus-visible) {
+.hero-foot .cells label:has(:focus-visible) {
   outline-color: var(--on-forest);
+}
+@media (max-height: 800px) and (min-width: 901px) {
+  .hero {
+    --tall: 112px;
+  }
+  .hero-words {
+    padding-block: 72px 92px;
+  }
+  .hero-words small {
+    display: none;
+  }
+  .hero-foot {
+    min-height: 70px;
+    padding-block: 6px 12px;
+  }
+}
+
+/* The film */
+.films {
+  background: var(--forest);
+  color: var(--on-forest);
+  padding: 34px var(--gutter) clamp(56px, 7vw, 104px);
+}
+.films-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 34em);
+  justify-content: space-between;
+  align-items: end;
+  gap: 14px 48px;
+  margin-bottom: 26px;
+}
+.films h2 {
+  font-size: clamp(34px, 4.3vw, 64px);
+}
+.films-head p {
+  color: var(--on-forest-muted);
+}
+/* Both pictures come out equally high, whatever the width of the page. */
+.films-row {
+  display: grid;
+  grid-template-columns: 16fr 5.0625fr;
+  gap: clamp(14px, 1.7vw, 26px);
+}
+.film {
+  width: 100%;
+  height: auto;
+  background: var(--forest-high);
+  box-shadow: 0 0 0 5px #fbfcf7;
+}
+.film.wide {
+  aspect-ratio: 16 / 9;
+}
+.film.tall {
+  aspect-ratio: 9 / 16;
+}
+.films-foot {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  margin-top: 28px;
+}
+.papers {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+}
+.papers legend {
+  float: inline-start;
+  padding: 0;
+  margin-inline-end: 6px;
+  font-weight: 600;
+}
+.papers label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.papers input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+.swatch {
+  width: 56px;
+  height: 38px;
+  flex: none;
+}
+.papers .swatch {
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+}
+.papers label:hover .swatch {
+  outline-color: var(--on-forest-muted);
+}
+.papers label:has(:checked) .swatch {
+  outline: 3px solid var(--on-forest);
+}
+.papers label:has(:focus-visible) {
+  outline: 3px solid var(--on-forest);
+  outline-offset: 8px;
+}
+
+/* The front door */
+.hidden-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 20px 6vw;
+  padding: clamp(64px, 8vw, 124px) var(--gutter) 34px;
+}
+.hidden-head h2 {
+  max-width: 11em;
+  font-size: clamp(38px, 5.4vw, 84px);
+}
+.hidden-head p {
+  max-width: 36em;
+  font-size: 18px;
+}
+.hidden-maps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.hidden-maps figure {
+  position: relative;
+  overflow: hidden;
+}
+.hidden-maps canvas {
+  width: 100%;
+  height: clamp(300px, 41vw, 600px);
+  background: var(--desk);
+}
+.hidden-maps figure:first-child canvas {
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.hidden-maps figcaption {
+  position: absolute;
+  top: 0;
+  inset-inline-start: var(--gutter);
+  padding: 10px 16px;
+  background: var(--forest);
+  color: var(--on-forest);
+  font-weight: 700;
+}
+.hidden-maps figure + figure figcaption {
+  inset-inline-start: 24px;
+}
+.hidden-door,
+.hidden-knob {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  pointer-events: none;
+}
+.hidden-door {
+  background: var(--forest);
+  color: var(--on-forest);
+  box-shadow: 0 0 0 2px var(--on-forest);
+}
+.hidden-knob {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 6px solid #fbfcf7;
+  background: var(--route);
+  box-shadow: 0 0 0 1.5px #1e3b2f;
+}
+.hidden-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px 6vw;
+  padding: 22px var(--gutter) clamp(56px, 7vw, 100px);
+}
+.hidden-foot .trail {
+  max-width: 520px;
+}
+.hidden-foot output {
+  font-weight: 700;
+  font-size: clamp(19px, 1.7vw, 24px);
+  line-height: 1.25;
+}
+
+/* The colours */
+.hurt {
+  background: var(--sheet);
+  padding-bottom: clamp(56px, 7vw, 100px);
+}
+.hurt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 20px 40px;
+  padding: clamp(52px, 6vw, 92px) var(--gutter) 28px;
+}
+.hurt-head h2 {
+  font-size: clamp(38px, 5.4vw, 84px);
+}
+.hurt canvas {
+  width: 100%;
+  height: clamp(320px, 41vw, 620px);
+}
+.hurt .colour-bar {
+  margin: 0 var(--gutter);
+}
+
+/* The poster */
+.wall {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  align-items: center;
+  gap: clamp(32px, 7vw, 120px);
+  padding: clamp(64px, 8vw, 124px) var(--gutter);
+  background: var(--desk);
+}
+.wall canvas {
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  aspect-ratio: 1200 / 1697;
+  justify-self: end;
+  background: #f4d3a3;
+  box-shadow: 0 2px 0 rgb(18 34 27 / 0.28);
+}
+.wall-words {
+  max-width: 34em;
+}
+.wall h2 {
+  font-size: clamp(38px, 5.4vw, 84px);
+}
+.wall p {
+  margin-top: 20px;
+  font-size: 18px;
+}
+.wall-doors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+/* The last signpost stands on the ridge of the footer. */
+.end {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 24px 5vw;
+  padding: clamp(64px, 8vw, 124px) var(--gutter) 0;
+}
+.end-words {
+  padding-bottom: clamp(40px, 5vw, 76px);
+}
+.end h2 {
+  font-size: clamp(42px, 6.4vw, 104px);
+  line-height: 0.95;
+}
+.end p {
+  margin-top: 22px;
+  max-width: 32em;
+  font-size: 18px;
+}
+.end .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 8px;
+}
+.end-sign {
+  position: relative;
+  justify-self: center;
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 26px 0 130px;
+  margin-bottom: -40px;
+}
+.end-sign::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  inset-inline-start: 34px;
+  width: 16px;
+  background: var(--forest);
+}
+.end-board {
+  --point: 30px;
+  min-width: min(400px, 78vw);
+  min-height: 84px;
+  padding-inline: 28px 52px;
+  font-weight: 800;
+  font-size: clamp(22px, 2vw, 28px);
+  letter-spacing: -0.015em;
+}
+.end-board.pale {
+  margin-inline-start: -14px;
+  color: #1e3b2f;
+}
+.end-board.pale::before,
+.end-board.pale:hover:not(:disabled)::before {
+  background: linear-gradient(90deg, #fbfcf7 calc(100% - 46px), #cc3b22 0);
+}
+.end-board.pale:hover:not(:disabled)::before {
+  background: linear-gradient(90deg, #eef2e5 calc(100% - 46px), #cc3b22 0);
 }
 
 @media (max-width: 900px) {
   .hero {
-    min-height: max(100svh, 800px);
+    --tall: 108px;
+    min-height: 100svh;
   }
   .hero-words {
     width: auto;
     margin-inline: 20px;
-    padding-block: 84px 0;
+    padding-block: 80px 0;
     align-self: start;
   }
   .hero h1 {
-    font-size: clamp(40px, 11.4vw, 72px);
+    font-size: clamp(38px, 11.2vw, 72px);
   }
   .hero-words p {
-    margin-top: 14px;
+    margin-top: 12px;
     max-width: 36em;
     font-size: 17px;
-    line-height: 1.42;
+    line-height: 1.4;
   }
   .hero-doors {
-    margin-top: 20px;
-    gap: 6px 22px;
+    margin-top: 16px;
+    gap: 2px 22px;
   }
   .hero-words small {
     display: none;
   }
   .hero-floor {
-    margin-top: 300px;
+    margin-top: 236px;
   }
   .hero-foot {
-    padding-inline: 20px;
-    min-height: 76px;
+    padding: 4px 20px 14px;
+    min-height: 66px;
+    gap: 12px;
   }
-  .hero-foot .hero-name {
-    display: none;
-  }
-  .hero-view {
-    inset-inline-end: 20px;
-    bottom: 16px;
-  }
-}
-@media (max-width: 480px) {
   .hero-foot p {
     font-size: 15px;
-    max-width: 11.5em;
+  }
+  .films {
+    padding: 30px 20px 60px;
+  }
+  .films-head,
+  .hidden-head,
+  .hidden-foot,
+  .wall,
+  .end {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .films-row {
+    grid-template-columns: 9fr 8fr;
+    gap: 20px;
+  }
+  .films-row .wide {
+    grid-column: 1 / -1;
+  }
+  .films-foot {
+    align-items: start;
+  }
+  .hidden-maps {
+    grid-template-columns: 1fr;
+  }
+  .hidden-maps canvas {
+    height: 78vw;
+  }
+  .hidden-maps figure + figure figcaption {
+    inset-inline-start: var(--gutter);
+  }
+  .wall canvas {
+    justify-self: center;
+    max-width: 420px;
+  }
+  .end-sign {
+    justify-self: start;
+  }
+  .end-words {
+    padding-bottom: 0;
+  }
+}
+/* On a phone the tall film stands beside the colours. */
+@media (max-width: 620px) {
+  .films {
+    display: grid;
+    grid-template-columns: 9fr 8fr;
+    column-gap: 20px;
+  }
+  .films-head,
+  .films-row {
+    grid-column: 1 / -1;
+  }
+  .films-row {
+    display: contents;
+  }
+  .films .film.wide {
+    grid-column: 1 / -1;
+    margin-bottom: 20px;
+  }
+  .films-foot {
+    flex-direction: column;
+    gap: 14px;
+    margin: 0;
+  }
+  .papers {
+    flex-direction: column;
+    align-items: start;
+    gap: 6px;
+  }
+  .papers legend {
+    float: none;
+    margin-bottom: 4px;
   }
 }

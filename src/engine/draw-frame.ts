@@ -1,11 +1,11 @@
 // One picture of the film: land, way, photos, and on top the title, the legend
 // and the profile with the numbers in it.
 import { t } from "@/i18n";
-import { type Box, onScreen, type View } from "./camera";
+import { aim, type Box, onScreen, type View } from "./camera";
 import type { Tick } from "./clock";
 import { converter, type Measure } from "./colour";
 import { drawLand } from "./draw-land";
-import { drawMarker, drawMarks, drawPins, drawPrint, drawRoute, drawSigns } from "./draw-route";
+import { drawMarker, drawMarks, drawPins, drawPrint, drawRoute, drawSigns, placeNames, type Side } from "./draw-route";
 import { clamp, mix, soft } from "./numbers";
 import { metresAfter, momentAt, type Route } from "./route";
 import { type Figure, type Scene, spotOn, viewAt, wholeView } from "./scene";
@@ -44,7 +44,23 @@ export const measureNames: Record<Measure, () => string> = {
 export const knownFigures = (route: Route, wanted: readonly Figure[]): Figure[] =>
   wanted.filter((figure) => figure === "distance" || (figure === "height" && route.z) || (figure === "heart" && route.heart) || ((figure === "tempo" || figure === "time") && route.duration));
 
-type Block = { lines: string[]; size: number };
+export type Block = { readonly lines: readonly string[]; readonly size: number };
+
+/** Cuts a text in two where both lines come out most even. Languages without spaces are cut between letters. */
+export function halved(surface: Surface, text: string, weight: number): readonly [string, string] {
+  const pieces = text.includes(" ") ? text.split(/(?<= )/) : [...text];
+  let best = 1;
+  let widest = Number.POSITIVE_INFINITY;
+  for (let at = 1; at < pieces.length; at += 1) {
+    const wide = Math.max(surface.measure(pieces.slice(0, at).join("").trim(), 100, weight), surface.measure(pieces.slice(at).join("").trim(), 100, weight));
+    if (wide < widest) {
+      widest = wide;
+      best = at;
+    }
+  }
+  return [pieces.slice(0, best).join("").trim(), pieces.slice(best).join("").trim()];
+}
+
 function titleBlock(surface: Surface, text: string, room: number, unit: number): Block {
   const weight = 800;
   const words = text.trim();
@@ -54,18 +70,8 @@ function titleBlock(surface: Surface, text: string, room: number, unit: number):
   if (long <= room) return { lines: [words], size };
   size = Math.max(size * 0.72, (size * room) / long);
   if (surface.measure(words, size, weight) <= room) return { lines: [words], size };
-  // Two lines, cut where they come out most even. Languages without spaces are cut between letters.
-  const pieces = words.includes(" ") ? words.split(/(?<= )/) : [...words];
-  let best = 1;
-  let widest = Number.POSITIVE_INFINITY;
-  for (let at = 1; at < pieces.length; at += 1) {
-    const wide = Math.max(surface.measure(pieces.slice(0, at).join("").trim(), size, weight), surface.measure(pieces.slice(at).join("").trim(), size, weight));
-    if (wide < widest) {
-      widest = wide;
-      best = at;
-    }
-  }
-  return { lines: [pieces.slice(0, best).join("").trim(), pieces.slice(best).join("").trim()].filter(Boolean), size: Math.min(size, (size * room) / widest) };
+  const lines = halved(surface, words, weight).filter(Boolean);
+  return { lines, size: Math.min(size, ...lines.map((line) => (size * room) / surface.measure(line, size, weight))) };
 }
 
 const headRoom = (surface: Surface, wide: boolean, margin: number, right: boolean) => (surface.width - margin * 2) * (wide && right ? 0.6 : 1);
@@ -140,7 +146,7 @@ function drawTitle(surface: Surface, scene: Scene, { unit, margin }: Layout): nu
 }
 
 /** How the colours of the line are to be read. Each step is as wide as its share of the way. */
-function drawLegend(surface: Surface, scene: Scene, { unit, margin }: Layout, top: number): number {
+export function drawLegend(surface: Surface, scene: Scene, { unit, margin }: Pick<Layout, "unit" | "margin">, top: number): number {
   const { scale, sheet, words, route } = scene;
   if (!scale) return top;
   const wide = surface.width > surface.height * 1.2;
@@ -218,7 +224,7 @@ function drawRace(surface: Surface, scene: Scene, { unit, margin }: Layout, top:
 }
 
 /** The line of the profile between two shares of the way. */
-function ridgeCurve(heights: Float32Array, y: (height: number) => number, width: number, from: number, to: number): number[] {
+export function ridgeCurve(heights: Float32Array, y: (height: number) => number, width: number, from: number, to: number): number[] {
   const last = heights.length - 1;
   const at = (share: number) => {
     const spot = clamp(share) * last;
@@ -299,17 +305,43 @@ function drawBand(surface: Surface, scene: Scene, layout: Layout, metres: number
   });
 }
 
-function meanOf(route: Route, values: Float32Array | null): number {
+export function meanOf(route: Route, values: Float32Array | null): number {
   if (!values) return 0;
   let sum = 0;
   for (let at = 1; at < route.count; at += 1) sum += ((values[at] + values[at - 1]) / 2) * (route.d[at] - route.d[at - 1]);
   return sum / route.length;
 }
 
-export type Prepared = { readonly layout: Pick<Layout, "unit" | "free" | "margin" | "peak" | "foot" | "numbers" | "figures">; readonly whole: View };
+export type Prepared = {
+  readonly layout: Layout;
+  readonly whole: View;
+  /** Where the names stand, one for every sign. */
+  readonly sides: readonly (Side | null)[];
+};
 export function prepareFrame(surface: Surface, scene: Scene): Prepared {
   const layout = layoutOf(surface, scene);
-  return { layout, whole: wholeView(scene, layout.free) };
+  const whole = wholeView(scene, layout.free);
+  // The title and what stands beside it. Below the free part begins the profile.
+  const head: Box = { x: 0, y: 0, width: surface.width, height: Math.max(0, layout.free.y - 12 * layout.unit) };
+  const band: Box = { x: 0, y: layout.peak, width: surface.width, height: surface.height };
+  return { layout, whole, sides: placeNames(surface, scene, whole, layout.unit, [head, band]) };
+}
+
+/** For maps that are a part of the page and not a whole picture. */
+export type Bare = {
+  /** Where the route may be. */
+  readonly box: Box;
+  /** One for writing made for a picture 1000 pixels across. */
+  readonly unit: number;
+  /** What no name may cover. */
+  readonly avoid?: readonly Box[];
+  /** Shows this place, and so many metres from the left to the right edge of the box, instead of the whole route. */
+  readonly at?: { readonly x: number; readonly y: number; readonly across: number };
+};
+export function prepareBare(surface: Surface, scene: Scene, { box: free, unit, avoid = [], at }: Bare, before?: readonly (Side | null)[]): Prepared {
+  const whole = at ? aim(scene.pose, free.width / at.across, { x: at.x, y: at.y, z: scene.pose.base }, free.x + free.width / 2, free.y + free.height / 2) : wholeView(scene, free);
+  const { height } = surface;
+  return { layout: { unit, free, margin: 0, peak: height, foot: height, numbers: height, figures: [] }, whole, sides: placeNames(surface, scene, whole, unit, avoid, true, before) };
 }
 
 /** Where the other one is in a race when the first has come this far. */
@@ -325,11 +357,15 @@ export type Frame = {
   readonly tick: Tick;
   readonly prepared: Prepared;
   readonly paintLand?: (surface: Surface, view: View) => void;
+  /** Brings the parts of the route in this step of the colours forward. */
+  readonly focus?: number | null;
+  /** False for a picture of the finished route. */
+  readonly marker?: boolean;
 };
 
 /** The land with everything that lies on it. Returns the view it was drawn with. */
-export function drawMap(surface: Surface, { scene, tick, prepared, paintLand }: Frame): View {
-  const { layout, whole } = prepared;
+export function drawMap(surface: Surface, { scene, tick, prepared, paintLand, focus = null, marker = true }: Frame): View {
+  const { layout, whole, sides } = prepared;
   const { unit, free } = layout;
   const { look, sheet } = scene;
   const view = viewAt(scene, free, tick, whole);
@@ -337,11 +373,12 @@ export function drawMap(surface: Surface, { scene, tick, prepared, paintLand }: 
   else drawLand(surface, scene.land, view, sheet, { unit, lines: look.lines, heights: look.lines });
   // The other one runs on after the first has arrived.
   const other = rivalAt(scene, tick.metres);
-  drawRoute(surface, scene, view, tick.metres, unit, other);
+  drawRoute(surface, scene, view, tick.metres, unit, other, focus);
   if (look.marks) drawMarks(surface, scene, view, unit);
-  if (look.places) drawSigns(surface, scene, view, unit);
+  if (look.places) drawSigns(surface, scene, view, unit, sides);
   const passed = 260 / Math.max(1, scene.route.length / 40);
   drawPins(surface, scene, view, tick.metres, unit, tick.pause?.index ?? null, (index) => soft((tick.metres - scene.prints[index].metres) / passed + (tick.pause ? 1 : 0) + tick.finish));
+  if (!marker) return view;
   if (scene.rival) {
     const [rx, ry] = onScreen(view, spotOn(scene.rival.route, scene.land, other));
     drawMarker(surface, rx, ry, unit, sheet.rival, sheet.casing, 0.85);

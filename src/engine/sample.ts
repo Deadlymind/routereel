@@ -32,9 +32,9 @@ export function samplePath(): [x: number, y: number, z: number][] {
 
 type Runner = { readonly name: string; readonly begin: number; readonly pace: number; readonly stamina: number; readonly calm: number };
 const runners = {
-  you: { name: "The ridge loop", begin: Date.UTC(2025, 5, 14, 6, 42) / 1000, pace: 3.05, stamina: 0.86, calm: 104 },
+  you: { name: "The ridge loop", begin: Date.UTC(2025, 5, 14, 19, 5) / 1000, pace: 3.05, stamina: 0.86, calm: 104 },
   // Starts too fast, naps at the hut, wins on the way down.
-  dog: { name: "The shepherd's dog", begin: Date.UTC(2025, 5, 14, 6, 42) / 1000, pace: 3.5, stamina: 0.7, calm: 82 },
+  dog: { name: "The shepherd's dog", begin: Date.UTC(2025, 5, 14, 19, 5) / 1000, pace: 3.5, stamina: 0.7, calm: 82 },
 } as const satisfies Record<string, Runner>;
 
 /** Somebody runs the path: slower uphill, careful where it is steep, tired towards the end. */

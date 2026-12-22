@@ -14,8 +14,6 @@ type Props = {
   onToggle?: () => void;
   label: string;
   valueText: string;
-  /** Pixels between the foot and the highest summit. */
-  tall: number;
   /** Written on the boards of the signpost, from top to bottom. */
   boards?: readonly string[];
   children?: ReactNode;
@@ -29,7 +27,7 @@ export function ridgeAt(heights: ArrayLike<number>, at: number): number {
 }
 
 /** The elevation profile as a slider. It runs from left to right in every language, like the map above it. */
-export function Ridge({ heights, at, onSeek, onGrab, onToggle, label, valueText, tall, boards, children }: Props) {
+export function Ridge({ heights, at, onSeek, onGrab, onToggle, label, valueText, boards, children }: Props) {
   const self = useRef<HTMLDivElement>(null);
   const [turned, setTurned] = useState(false);
   const line = useMemo(() => {
@@ -57,7 +55,7 @@ export function Ridge({ heights, at, onSeek, onGrab, onToggle, label, valueText,
       aria-valuemax={100}
       aria-valuenow={Math.round(at * 100)}
       aria-valuetext={valueText}
-      style={{ "--at": `${at * 100}%`, "--up": `${ridgeAt(heights, at) * tall}px`, "--tall": `${tall}px` } as React.CSSProperties}
+      style={{ "--at": `${at * 100}%`, "--up": ridgeAt(heights, at) } as React.CSSProperties}
       onPointerDown={(event) => {
         if (event.button || (event.target as HTMLElement).closest("button")) return;
         event.currentTarget.setPointerCapture(event.pointerId);

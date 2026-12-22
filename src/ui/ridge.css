@@ -1,9 +1,9 @@
 /* The elevation profile as a ridge to walk along. */
 .ridge {
   --at: 0%;
-  --up: 0px;
+  --up: 0;
   position: relative;
-  height: var(--tall, 150px);
+  height: var(--tall);
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
@@ -60,7 +60,7 @@
   position: absolute;
   z-index: 2;
   left: var(--at);
-  bottom: var(--up);
+  bottom: calc(var(--up) * var(--tall));
   width: 28px;
   height: 28px;
   translate: -50% 50%;
@@ -82,7 +82,7 @@
   position: absolute;
   z-index: 1;
   left: var(--at);
-  bottom: var(--up);
+  bottom: calc(var(--up) * var(--tall));
   width: 0;
 }
 .sign-post {
@@ -90,13 +90,13 @@
   bottom: 0;
   left: -4px;
   width: 8px;
-  height: 172px;
+  height: 146px;
   background: var(--forest);
   box-shadow: 0 0 0 1.5px var(--paper);
 }
 .sign-boards {
   position: absolute;
-  bottom: 52px;
+  bottom: 28px;
   left: -14px;
   display: grid;
   gap: 5px;
@@ -150,10 +150,10 @@
 }
 @media (max-width: 700px) {
   .sign-post {
-    height: 124px;
+    height: 112px;
   }
   .sign-boards {
-    bottom: 36px;
+    bottom: 22px;
     gap: 4px;
   }
   .sign-board {

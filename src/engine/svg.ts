@@ -27,7 +27,7 @@ export function pathData({ parts, closed, round }: Outline, matrix: Matrix): str
   return data;
 }
 
-type Options = { family: string; measure: Surface["measure"]; fontAddress?: string; title: string };
+type Options = { family: string; measure: Surface["measure"]; title: string };
 
 export class SvgSurface implements Surface {
   readonly width: number;
@@ -35,6 +35,8 @@ export class SvgSurface implements Surface {
   private readonly options: Options;
   private readonly body: string[] = [];
   private clips = 0;
+  /** Everything that was written, to find out which letters the document needs. */
+  written = "";
 
   constructor(width: number, height: number, options: Options) {
     this.width = width;
@@ -62,6 +64,7 @@ export class SvgSurface implements Surface {
 
   text(text: string, x: number, y: number, { size, weight, colour, align = "left", halo, haloWidth = size * 0.22, turn, alpha, tabular, rtl }: Letters): void {
     if (!text) return;
+    this.written += text;
     // In right-to-left text, "start" is on the right.
     const anchor = align === "center" ? "middle" : (align === "left") !== Boolean(rtl) ? "start" : "end";
     const rim = halo ? ` stroke="${halo}" stroke-width="${short(haloWidth)}" stroke-linejoin="round" paint-order="stroke"` : "";
@@ -87,9 +90,10 @@ export class SvgSurface implements Surface {
     this.body.push("</g>");
   }
 
-  document(): string {
-    const { family, fontAddress, title } = this.options;
-    const face = fontAddress ? `<style>@font-face{font-family:"National Park";font-weight:200 800;src:url(${fontAddress}) format("woff2")}</style>` : "";
+  /** `faces` are @font-face rules that carry their typefaces with them. */
+  document(faces = ""): string {
+    const { family, title } = this.options;
+    const face = faces ? `<style>${faces}</style>` : "";
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${this.width}" height="${this.height}" viewBox="0 0 ${this.width} ${this.height}" font-family="${clean(family.replaceAll('"', "'"))}"><title>${clean(title)}</title>${face}${this.body.join("")}</svg>`;
   }
 }

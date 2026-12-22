@@ -4,36 +4,40 @@ import { useTheme } from "next-themes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Box } from "@/engine/camera";
 import { ridgeLine } from "@/engine/draw-frame";
-import { clamp, soft } from "@/engine/numbers";
-import { momentAt } from "@/engine/route";
+import { clamp, mix, soft } from "@/engine/numbers";
+import { momentAt, type Route } from "@/engine/route";
 import { makeScene, turned } from "@/engine/scene";
 import { quiet } from "@/engine/screen";
 import { wordsFor } from "@/engine/words";
-import { enterEditor, routeFiles } from "@/editor/entry";
+import { enterEditor } from "@/editor/entry";
 import { t } from "@/i18n";
-import { toast, useIntake } from "@/kit";
 import { sampleRoute, sampleSigns, startLook, useSampleLand } from "@/map/sample-scene";
 import { useScreen } from "@/map/use-screen";
 import { Choice } from "@/ui/controls";
 import { useFrames, useGlide, useStill } from "@/ui/motion";
 import { Ridge } from "@/ui/Ridge";
 import { useLocale } from "@/use-locale";
+import { useFileDoor } from "./door";
 
-/** Where the marker stands after the map has risen: just below the real summit. */
-const first = 0.44;
 const relief = startLook.tilt;
 /** Seconds for the whole way when it is played. */
 const film = 20;
 
-export function useFileDoor() {
-  return useIntake({
-    accept: routeFiles,
-    dropText: t("Drop to open the route"),
-    onFiles: ([file]) => {
-      enterEditor({ kind: "file", file }).catch(() => toast.error(t("This browser refuses to store anything, so the file cannot be handed to the editor."), { description: t("Open the editor and choose the file there.") }));
-    },
-  });
+/** Heights along the way between 0 and 1, for the ridge. */
+export function shapeOf(route: Route, count = 260): number[] {
+  const low = route.low ?? 0;
+  const range = (route.high ?? 0) - low || 1;
+  return Array.from(ridgeLine(route, count), (height) => 0.1 + (0.9 * (height - low)) / range);
 }
+
+/** The boxes of the lines of a text, measured from the corner of another element. */
+function linesOf(element: Element | null | undefined, { left, top }: DOMRect): Box[] {
+  if (!element) return [];
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return Array.from(range.getClientRects(), (line) => ({ x: line.left - left, y: line.top - top, width: line.width, height: line.height }));
+}
+const scaled = ({ x, y, width, height }: Box, by: number): Box => ({ x: x * by, y: y * by, width: width * by, height: height * by });
 
 export function Hero() {
   const lang = useLocale();
@@ -47,7 +51,7 @@ export function Hero() {
   const door = useFileDoor();
   const glide = useGlide();
 
-  const [at, setAt] = useState(first);
+  const [at, setAt] = useState(0.26);
   const [pose, setPose] = useState({ tilt: relief, turn: 0 });
   const [close, setClose] = useState(0);
   const [moving, setMoving] = useState(false);
@@ -56,57 +60,62 @@ export function Hero() {
   const drag = useRef<{ x: number; y: number; tilt: number; turn: number } | null>(null);
 
   const text = useMemo(() => wordsFor(lang, "km", "pace"), [lang]);
-  const heights = useMemo(() => {
-    const all = ridgeLine(route, 260);
-    const low = route.low ?? 0;
-    const range = (route.high ?? 1) - low || 1;
-    return Array.from(all, (height) => 0.1 + (0.9 * (height - low)) / range);
-  }, [route]);
+  const heights = useMemo(() => shapeOf(route), [route]);
   const scene = useMemo(
-    () => land && makeScene({ route, land, look: { ...startLook, sheet: resolvedTheme === "dark" ? "Night hike" : "Meadow", zoom: 1.55 }, signs: sampleSigns(land), words: text }),
+    () => land && makeScene({ route, land, look: { ...startLook, sheet: resolvedTheme === "dark" ? "Night hike" : "Meadow", zoom: 1.5 }, signs: sampleSigns(land), words: text }),
     [route, land, resolvedTheme, text],
   );
   const posed = useMemo(() => scene && (pose.tilt === relief && pose.turn === 0 ? scene : turned(scene, pose.tilt, pose.turn)), [scene, pose]);
 
-  // The one big moment: the flat map rises, and the marker walks up to the summit.
+  // The one big moment: the flat map rises, and the marker sets out. It stops
+  // where the signpost stands on the calm side of the map, under the words.
   useEffect(() => {
     if (!scene || risen) return;
-    if (still) {
+    const rest = text.rtl && window.innerWidth > 900 ? 0.9 : 0.26;
+    const arrive = () => {
+      setMoving(false);
       setRisen(true);
+      setPose({ tilt: relief, turn: 0 });
+      setAt(rest);
+    };
+    if (still) {
+      arrive();
       return;
     }
     setMoving(true);
     glide(
-      1.5,
+      1.3,
       (share) => {
-        setPose({ tilt: relief * soft(share), turn: -0.28 * (1 - soft(share)) });
-        setAt(first * soft(share * 0.9 + 0.1));
+        setPose({ tilt: relief * soft(share), turn: -0.3 * (1 - soft(share)) });
+        setAt(rest * soft(share * 0.85 + 0.15));
       },
-      () => {
-        setMoving(false);
-        setRisen(true);
-        setPose({ tilt: relief, turn: 0 });
-        setAt(first);
-      },
+      arrive,
     );
-  }, [scene, risen, still, glide]);
+  }, [scene, risen, still, glide, text.rtl]);
 
-  useScreen(canvas, ({ width, height, dpr }) => {
+  useScreen(canvas, ({ dpr }) => {
     const element = canvas.current;
-    if (!posed || !element) return null;
+    if (!posed || !element || !words.current || !floor.current) return null;
     const whole = element.getBoundingClientRect();
-    const block = words.current?.getBoundingClientRect();
-    const ground = floor.current?.getBoundingClientRect();
+    const block = words.current.getBoundingClientRect();
+    const ground = floor.current.getBoundingClientRect().top - whole.top;
     const wide = whole.width > 900;
-    const left = wide && block ? block.right - whole.left + 20 : 26;
-    const top = wide || !block ? 84 : block.bottom - whole.top + 26;
-    const bottom = ground ? ground.top - whole.top + (wide ? 26 : 34) : whole.height;
-    const box: Box = { x: left * dpr, y: top * dpr, width: Math.max(120, whole.width - left - (wide ? 76 : 26)) * dpr, height: Math.max(120, bottom - top) * dpr };
-    return { scene: posed, tick: { ...quiet, metres: at * route.length, close }, bare: { box, unit: (wide ? Math.min(1, height / dpr / 900) : 0.66) * dpr * (width > 0 ? 1 : 0) }, moving };
+    const side = wide ? 74 : 24;
+    // Beside the words, on whichever side the language leaves free.
+    const left = wide && !text.rtl ? block.right - whole.left + 24 : side;
+    const right = wide && text.rtl ? block.left - whole.left - 24 : whole.width - side;
+    const top = wide ? 92 : block.bottom - whole.top + 34;
+    const bottom = ground + (wide ? 4 : -6);
+    const box: Box = { x: left, y: top, width: Math.max(120, right - left), height: Math.max(110, bottom - top) };
+    const avoid: Box[] = [
+      ...["h1", "p", "small"].flatMap((name) => linesOf(words.current?.querySelector(name), whole)),
+      ...["button", ".link"].flatMap((name) => Array.from(words.current?.querySelectorAll(name) ?? [], (one) => one.getBoundingClientRect()).map((one) => ({ x: one.left - whole.left, y: one.top - whole.top, width: one.width, height: one.height }))),
+      { x: 0, y: 0, width: whole.width, height: 66 },
+      { x: 0, y: ground + 20, width: whole.width, height: whole.height },
+    ];
+    return { scene: posed, tick: { ...quiet, metres: at * route.length, close }, as: { box: scaled(box, dpr), unit: (wide ? Math.min(1, whole.height / 900) : 0.68) * dpr, avoid: avoid.map((one) => scaled(one, dpr)) }, moving };
   });
 
-  const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(settle.current), []);
   /** The camera comes closer as soon as somebody walks. */
   const approach = () => {
     if (close > 0) return;
@@ -120,7 +129,11 @@ export function Hero() {
       return;
     }
     setMoving(true);
-    glide(0.6, (share) => setPose({ tilt: from.tilt + (tilt - from.tilt) * soft(share), turn: from.turn * (1 - soft(share)) }), () => setMoving(false));
+    glide(
+      0.55,
+      (share) => setPose({ tilt: mix(from.tilt, tilt, soft(share)), turn: from.turn * (1 - soft(share)) }),
+      () => setMoving(false),
+    );
   };
 
   useFrames(playing, (seconds) => {
@@ -129,6 +142,7 @@ export function Hero() {
     if (next >= 1) setPlaying(false);
   });
   const toggle = () => {
+    setRisen(true);
     approach();
     if (!playing && at >= 1) setAt(0);
     setPlaying(!playing);
@@ -166,7 +180,7 @@ export function Hero() {
       />
       <div ref={words} className="hero-words">
         <h1>Turn your GPS route into a film</h1>
-        <p>Open the file from your watch or phone. RouteReel folds a paper mountain under it, sends a marker along the way and saves the walk as a video. Nothing is uploaded.</p>
+        <p>Open the file from your watch or phone. RouteReel lays out the land around it, walks the whole way again and saves that as a video. Nothing leaves your device.</p>
         <div className="hero-doors">
           {door.field}
           <button type="button" className="board" onClick={door.pick}>
@@ -180,13 +194,9 @@ export function Hero() {
         <small>GPX, TCX, FIT, KML or GeoJSON, up to 25 MB</small>
       </div>
       <div ref={floor} className="hero-floor">
-        <div className="hero-view">
-          <Choice label={t("View")} quiet value={pose.tilt < 0.1 ? "flat" : "relief"} options={[{ value: "flat", text: t("Flat") }, { value: "relief", text: t("Relief") }]} onChange={(value) => tiltTo(value === "flat" ? 0 : relief)} />
-        </div>
         <Ridge
           heights={heights}
           at={at}
-          tall={150}
           label={t("Place on the route")}
           valueText={boards.join(", ")}
           boards={boards}
@@ -203,9 +213,7 @@ export function Hero() {
             {playing ? <Pause size={20} strokeWidth={2.4} aria-hidden="true" /> : <Play size={20} strokeWidth={2.4} aria-hidden="true" />}
           </button>
           <p>Drag the signpost to walk, or the map to turn it.</p>
-          <p className="hero-name">
-            <span data-user-content="">{`${t("The ridge loop")}, ${text.join(text.distance(route.length, 1))}`}</span>
-          </p>
+          <Choice label={t("View")} quiet value={pose.tilt < 0.1 ? "flat" : "relief"} options={[{ value: "flat", text: t("Flat") }, { value: "relief", text: t("Relief") }]} onChange={(value) => tiltTo(value === "flat" ? 0 : relief)} />
         </div>
       </div>
     </section>

@@ -52,6 +52,16 @@ export function heightAt(grid: Grid, x: number, y: number): number {
   return (heights[at] * (1 - u) + heights[at + 1] * u) * (1 - v) + (heights[at + size] * (1 - u) + heights[at + size + 1] * u) * v;
 }
 
+/** A square piece of a grid around a place. */
+export function crop({ size, x, y, cell, heights }: Grid, aroundX: number, aroundY: number, reach: number): Grid {
+  const left = clamp(Math.floor((aroundX - reach - x) / cell), 0, size - 2);
+  const top = clamp(Math.floor((aroundY - reach - y) / cell), 0, size - 2);
+  const wide = Math.max(2, Math.min(size - Math.max(left, top), Math.ceil((reach * 2) / cell) + 1));
+  const piece = new Float32Array(wide * wide);
+  for (let row = 0; row < wide; row += 1) piece.set(heights.subarray((top + row) * size + left, (top + row) * size + left + wide), row * wide);
+  return { size: wide, x: x + left * cell, y: y + top * cell, cell, heights: piece };
+}
+
 /** The heights with one more row and column of points around them, lower than everything. */
 function framed({ size, heights }: Grid): Float32Array {
   const wide = size + 2;

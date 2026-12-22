@@ -1,14 +1,14 @@
 // Draws what lies on the land: the way, its marks and names, the marker, the photos.
-import { onScreen, type View } from "./camera";
+import { type Box, onScreen, type View } from "./camera";
 import { clamp, soft } from "./numbers";
 import { type Print, type Scene, type Sign, spotOn, stretches, type Trace } from "./scene";
 import { blend } from "./sheets";
 import { outline, polygon, still, type Surface } from "./surface";
 
-type Line = { trace: Trace; behind: Uint8Array; view: View; colours: readonly string[]; casing: string; width: number; unit: number };
+type Line = { trace: Trace; behind: Uint8Array; view: View; colours: readonly string[]; casing: string; width: number; unit: number; focus?: number | null };
 
 /** The part that has been walked: a rim in the colour of the paper, then the line, one colour after the other. */
-function drawWalked(surface: Surface, { trace, behind, view, colours, casing, width, unit }: Line, to: number): void {
+function drawWalked(surface: Surface, { trace, behind, view, colours, casing, width, unit, focus = null }: Line, to: number): void {
   const parts = stretches(trace, behind, view, 0, to, colours.length > 1);
   const far = parts.filter((part) => part.behind);
   const near = parts.filter((part) => !part.behind);
@@ -19,9 +19,12 @@ function drawWalked(surface: Surface, { trace, behind, view, colours, casing, wi
   });
   if (!near.length) return;
   surface.stroke(outline(near.map((part) => part.points), false), still, { colour: casing, width: width + 5.5 * unit });
+  // The others step back, but the way stays in one piece.
+  if (focus !== null) surface.stroke(outline(near.map((part) => part.points), false), still, { colour: blend(casing, colours[2], 0.4), width: width * 0.62 });
   colours.forEach((colour, step) => {
+    if (focus !== null && step !== focus) return;
     const mine = near.filter((part) => part.step === step).map((part) => part.points);
-    if (mine.length) surface.stroke(outline(mine, false), still, { colour, width });
+    if (mine.length) surface.stroke(outline(mine, false), still, { colour, width: focus === null ? width : width * 1.35 });
   });
 }
 
@@ -37,10 +40,10 @@ function drawAhead(surface: Surface, { trace, behind, view, casing, unit }: Line
   surface.stroke(outline(near, false), still, { colour, width: 5.6 * unit, dash });
 }
 
-export function drawRoute(surface: Surface, scene: Scene, view: View, metres: number, unit: number, rivalMetres = 0): void {
+export function drawRoute(surface: Surface, scene: Scene, view: View, metres: number, unit: number, rivalMetres = 0, focus: number | null = null): void {
   const { sheet, look, route, rival } = scene;
   const base = { view, casing: sheet.casing, unit };
-  const own: Line = { ...base, trace: scene.trace, behind: scene.behind, colours: scene.scale?.colours ?? [sheet.route], width: look.weight * unit };
+  const own: Line = { ...base, trace: scene.trace, behind: scene.behind, colours: scene.scale?.colours ?? [sheet.route], width: look.weight * unit, focus };
   if (look.ahead) drawAhead(surface, own, metres, route.length, sheet.ahead);
   if (rival && scene.rivalBehind) {
     const other: Line = { ...base, trace: rival.trace, behind: scene.rivalBehind, colours: [sheet.rival], width: look.weight * unit * 0.8 };
@@ -88,35 +91,83 @@ function drawSymbol(surface: Surface, { kind }: Sign, x: number, y: number, unit
   }
 }
 
+/** Where a name stands, seen from its symbol. Water carries its name on itself. */
+export type Side = "right" | "left" | "below" | "above" | "on";
+
+function nameBox(surface: Surface, { words, land }: Scene, sign: Sign, view: View, unit: number, side: Side) {
+  const [x, y] = onScreen(view, sign);
+  const water = sign.kind === "water";
+  const size = (water ? 25 : 23) * unit;
+  const weight = water ? 560 : 680;
+  const height = land && sign.kind === "summit" && sign.height !== null ? words.join(words.height(sign.height)) : "";
+  const wide = Math.max(surface.measure(sign.name, size, weight), height ? surface.measure(height, size * 0.82, 560) : 0);
+  const tall = height ? size * 1.95 : size;
+  const left = side === "right" ? x + 18 * unit : side === "left" ? x - 18 * unit - wide : x - wide / 2;
+  const top = side === "above" ? y - 21 * unit - tall : side === "below" ? y + 17 * unit : y - tall / 2;
+  return { x, y, left, top, wide, tall, size, weight, height, water };
+}
+
+/**
+ * Finds a side for every name: inside the picture, off everything in `avoid`,
+ * off the other names, and rather not on the route. It is decided once for the
+ * whole film, because names that hop from side to side are worse than a tight spot.
+ */
+export function placeNames(surface: Surface, scene: Scene, view: View, unit: number, avoid: readonly Box[], strict = false, before: readonly (Side | null)[] = []): (Side | null)[] {
+  const { rail, route, land, signs } = scene;
+  const [middle] = onScreen(view, { x: rail.x.reduce((sum, x) => sum + x, 0) / rail.x.length, y: 0, z: scene.pose.base });
+  const way = signs.length ? Array.from({ length: 240 }, (_, index) => onScreen(view, spotOn(route, land, (route.length * index) / 239))) : [];
+  const symbols = signs.map((sign) => onScreen(view, sign));
+  const taken: Box[] = [];
+  const rim = 5 * unit;
+  const shared = (box: Box, left: number, top: number, wide: number, tall: number) => Math.max(0, Math.min(box.x + box.width, left + wide) - Math.max(box.x, left)) * Math.max(0, Math.min(box.y + box.height, top + tall) - Math.max(box.y, top));
+  return signs.map((sign, index) => {
+    if (sign.kind === "water") return "on";
+    const away: Side = symbols[index][0] >= middle ? "right" : "left";
+    let best: Side | null = away;
+    let least = Number.POSITIVE_INFINITY;
+    for (const side of ["right", "left", "below", "above"] as const) {
+      const { left, top, wide, tall } = nameBox(surface, scene, sign, view, unit, side);
+      const area = wide * tall || 1;
+      const over = Math.max(0, rim - left, left + wide + rim - surface.width) + Math.max(0, rim - top, top + tall + rim - surface.height);
+      let cost = side === away ? 0 : side === "left" || side === "right" ? 14 : 20;
+      if (before[index] === side) cost -= 12;
+      if (over > 0) cost += 1000 + over / unit;
+      for (const box of avoid) if (shared(box, left - rim, top - rim, wide + rim * 2, tall + rim * 2) > 0) cost += 600 + (shared(box, left, top, wide, tall) / area) * 300;
+      for (const box of taken) cost += (shared(box, left, top, wide, tall) / area) * 300;
+      for (const [other, [x, y]] of symbols.entries()) if (other !== index && x > left - rim && x < left + wide + rim && y > top - rim && y < top + tall + rim) cost += 60;
+      for (const [x, y] of way) if (x > left - rim && x < left + wide + rim && y > top - rim && y < top + tall + rim) cost += 4;
+      if (cost < least) {
+        least = cost;
+        best = side;
+      }
+    }
+    if (strict && least >= 550) return null;
+    if (best) {
+      const { left, top, wide, tall } = nameBox(surface, scene, sign, view, unit, best);
+      taken.push({ x: left, y: top, width: wide, height: tall });
+    }
+    return best;
+  });
+}
+
 /** Names of places, with the symbol of what they are. */
-export function drawSigns(surface: Surface, scene: Scene, view: View, unit: number): void {
-  const { sheet, words, signs } = scene;
-  const rail = scene.rail;
-  const middle = onScreen(view, { x: rail.x.reduce((sum, x) => sum + x, 0) / rail.x.length, y: 0, z: scene.pose.base });
-  const taken: [number, number, number, number][] = [];
-  for (const sign of signs) {
-    const [x, y] = onScreen(view, sign);
-    if (x < -60 * unit || y < -40 * unit || x > surface.width + 60 * unit || y > surface.height + 40 * unit) continue;
-    const water = sign.kind === "water";
-    const size = (water ? 25 : 23) * unit;
-    const weight = water ? 560 : 680;
-    const colour = water ? sheet.shore : sheet.ink;
-    const height = sign.kind === "summit" && sign.height !== null ? words.join(words.height(sign.height)) : "";
-    const wide = Math.max(surface.measure(sign.name, size, weight), height ? surface.measure(height, size * 0.82, 560) : 0);
-    // The name stands on the side that faces away from the route.
-    const side = water ? 0 : x >= middle[0] ? 1 : -1;
-    const left = side === 0 ? x - wide / 2 : side > 0 ? x + 18 * unit : x - 18 * unit - wide;
-    const tall = height ? size * 1.95 : size;
-    const top = y - tall / 2;
-    if (taken.some(([a, b, c, d]) => left < a + c && left + wide > a && top < b + d && top + tall > b)) continue;
-    taken.push([left, top, wide, tall]);
+export function drawSigns(surface: Surface, scene: Scene, view: View, unit: number, sides: readonly (Side | null)[]): void {
+  const { sheet, signs } = scene;
+  const taken: Box[] = [];
+  signs.forEach((sign, index) => {
+    const side = sides[index] ?? null;
+    const { x, y, left, top, wide, tall, size, weight, height, water } = nameBox(surface, scene, sign, view, unit, side ?? "right");
+    if (x < -60 * unit || y < -40 * unit || x > surface.width + 60 * unit || y > surface.height + 40 * unit) return;
+    if (taken.some((box) => left < box.x + box.width && left + wide > box.x && top < box.y + box.height && top + tall > box.y)) return;
     drawSymbol(surface, sign, x, y, unit, sheet.ink, sheet.halo);
-    const at = side === 0 ? x : side > 0 ? left : left + wide;
-    const align = side === 0 ? "center" : side > 0 ? "left" : "right";
+    if (!side) return;
+    taken.push({ x: left, y: top, width: wide, height: tall });
+    const align = side === "right" ? "left" : side === "left" ? "right" : "center";
+    const at = side === "right" ? left : side === "left" ? left + wide : x;
     const halo = water ? sheet.water : sheet.halo;
-    surface.text(sign.name, at, y + (height ? -size * 0.12 : size * 0.35), { size, weight, colour: water ? blend(sheet.shore, sheet.ink, 0.45) : colour, align, halo, haloWidth: 6 * unit });
-    if (height) surface.text(height, at, y + size * 0.78, { size: size * 0.82, weight: 560, colour, align, halo, haloWidth: 6 * unit, tabular: true });
-  }
+    surface.text(sign.name, at, top + size * 0.855, { size, weight, colour: water ? blend(sheet.shore, sheet.ink, 0.45) : sheet.ink, align, halo, haloWidth: 6 * unit });
+    if (height) surface.text(height, at, top + size * 1.755, { size: size * 0.82, weight: 560, colour: sheet.ink, align, halo, haloWidth: 6 * unit, tabular: true });
+  });
 }
 
 export function drawMarker(surface: Surface, x: number, y: number, unit: number, colour: string, rim: string, size = 1): void {
