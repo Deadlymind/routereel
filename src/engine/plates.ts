@@ -2,9 +2,11 @@
 // point, so a camera that moves along only shifts the picture. The land is
 // therefore drawn ahead of time, once for the whole route and once for close by,
 // a few layers at a time, and then moved under the marker.
-import { onScreen, type View } from "./camera";
+import type { View } from "./camera";
 import { type Brush, CanvasSurface } from "./canvas";
+import { closeUp } from "./close-up";
 import { landSteps } from "./draw-land";
+import type { Card } from "./draw-photos";
 import { clamp, soft } from "./numbers";
 import type { Scene } from "./scene";
 
@@ -59,6 +61,7 @@ export class LandPlates {
   private far: Plate | null = null;
   private near: Plate | null = null;
   private key: unknown[] = [];
+  private paper = "";
   private readonly family: string;
   private readonly largest: number;
 
@@ -75,33 +78,19 @@ export class LandPlates {
   }
 
   /** Says what will be needed. Nothing is drawn yet, and nothing at all when it is the same as before. */
-  prepare(scene: Scene, whole: View, width: number, height: number, unit: number): void {
-    const { look, pose, land, rail } = scene;
-    const follow = look.camera === "follow";
-    const key = [land, look.sheet, look.lines, pose.tilt, pose.turn, pose.lift, pose.base, whole.scale, whole.left, whole.top, width, height, follow ? look.zoom : 0];
+  prepare(scene: Scene, whole: View, width: number, height: number, unit: number, cards: readonly (Card | null)[] = []): void {
+    const { look, pose, land } = scene;
+    const near = look.camera === "follow" ? closeUp(scene, whole, width, height, cards) : null;
+    const key = [land, look.sheet, look.lines, pose.tilt, pose.turn, pose.lift, pose.base, whole.scale, whole.left, whole.top, width, height, near?.view.scale, near?.view.left, near?.view.top, near?.width, near?.height];
     if (key.length === this.key.length && key.every((one, at) => one === this.key[at])) return;
     this.key = key;
+    this.paper = scene.sheet.tints[0];
     this.far = this.make(scene, whole, unit, width, height);
     this.near = null;
-    if (!follow) return;
-    // Everything the camera passes, with half a picture around it.
-    const view: View = { ...whole, scale: whole.scale * look.zoom, left: 0, top: 0 };
-    let left = Number.POSITIVE_INFINITY;
-    let right = Number.NEGATIVE_INFINITY;
-    let top = Number.POSITIVE_INFINITY;
-    let bottom = Number.NEGATIVE_INFINITY;
-    for (let at = 0; at < rail.x.length; at += 1) {
-      const [x, y] = onScreen(view, { x: rail.x[at], y: rail.y[at], z: rail.z[at] });
-      left = Math.min(left, x);
-      right = Math.max(right, x);
-      top = Math.min(top, y);
-      bottom = Math.max(bottom, y);
-    }
-    const wide = right - left + width * 1.02;
-    const tall = bottom - top + height * 1.35;
-    const share = Math.min(1, Math.sqrt(this.largest / (wide * tall)));
-    const moved: View = { ...view, scale: view.scale * share, left: (width * 0.51 - left) * share, top: (height * 0.68 - top) * share };
-    this.near = this.make(scene, moved, unit * share, wide * share, tall * share);
+    if (!near) return;
+    const share = Math.min(1, Math.sqrt(this.largest / (near.width * near.height)));
+    const { view } = near;
+    this.near = this.make(scene, { ...view, scale: view.scale * share, left: view.left * share, top: view.top * share }, unit * share, near.width * share, near.height * share);
   }
 
   /** Draws for some milliseconds. True once everything is there. */
@@ -134,6 +123,11 @@ export class LandPlates {
     };
     const ready = this.near?.done ? this.near : null;
     if (!this.far?.done && !ready) return false;
+    // Until the close one is there, the edge of the far one may come into the picture.
+    if (!ready && close > 0) {
+      brush.fillStyle = this.paper;
+      brush.fillRect(0, 0, brush.canvas.width, brush.canvas.height);
+    }
     const share = ready ? soft(clamp(close * 1.6 - 0.35)) : 0;
     if (this.far && share < 1) lay(this.far, 1);
     if (ready && share > 0) lay(ready, share);

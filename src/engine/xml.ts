@@ -3,7 +3,7 @@
 // can stop in between so that the page stays alive.
 import { ToolError } from "./numbers";
 
-export type XmlListener = {
+type XmlListener = {
   open: (name: string, attribute: (name: string) => string | undefined) => void;
   text: (text: string) => void;
   close: (name: string) => void;

@@ -46,7 +46,7 @@ const gullies = crests(5, 3);
 const meadows = rough(43, 3);
 
 /** Metres above the sea, for metres east and south of the middle. */
-export function sampleHeight(east: number, south: number): number {
+function sampleHeight(east: number, south: number): number {
   const wideX = east / 1000;
   const wideY = south / 1000;
   // Nothing in nature is straight.
@@ -74,6 +74,7 @@ const reach = 8000;
 let made: Grid | null = null;
 /** The country as a grid, ready to be cut into layers. Worked out once. */
 export function sampleGrid(): Grid {
-  made ??= finer(gridFrom(sampleHeight, -reach, -reach, reach * 2, 150, floor + 24));
+  // Out there the plain has risen by about a hundred metres.
+  made ??= finer(gridFrom(sampleHeight, -reach, -reach, reach * 2, 150, floor + 108));
   return made;
 }

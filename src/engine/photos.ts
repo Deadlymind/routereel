@@ -3,7 +3,7 @@ import type { Shot } from "./exif";
 import { find, nearest, type Route } from "./route";
 
 export type How = "place" | "time" | "hand";
-export type Spotted = { readonly metres: number; readonly how: How };
+type Spotted = { readonly metres: number; readonly how: How };
 
 /** Metres a photo may lie beside the line. */
 const beside = 400;

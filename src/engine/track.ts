@@ -20,7 +20,7 @@ export type StopKind = "summit" | "hut" | "water" | "place";
 export type Stop = Spot & { readonly name: string; readonly kind: StopKind };
 export type TrackFile = { readonly tracks: readonly Track[]; readonly stops: readonly Stop[] };
 
-export const mostPoints = 250_000;
+const mostPoints = 250_000;
 
 /** Whether somebody got anywhere in it. */
 export function moves({ lat, lon, pieces }: Pick<Track, "lat" | "lon" | "pieces">): boolean {

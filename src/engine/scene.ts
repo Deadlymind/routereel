@@ -177,7 +177,7 @@ function railOf(route: Route, zoom: number, land: Land | null): Scene["rail"] {
   return { x: smooth(Float64Array.from(at, (one) => one.x)), y: smooth(Float64Array.from(at, (one) => one.y)), z: smooth(Float64Array.from(at, (one) => one.z)) };
 }
 
-export function railAt(scene: Scene, metres: number): Place {
+function railAt(scene: Scene, metres: number): Place {
   const at = clamp(metres / scene.route.length) * (railPoints - 1);
   const index = Math.min(railPoints - 2, Math.floor(at));
   const share = at - index;

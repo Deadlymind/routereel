@@ -17,12 +17,6 @@ export function distance(a: Spot, b: Spot): number {
   return 2 * earth * Math.asin(Math.sqrt(clamp(half)));
 }
 
-/** The place this many metres east and south of another one. */
-export const shifted = ({ lat, lon }: Spot, east: number, south: number): Spot => ({
-  lat: lat - south / earth / rad,
-  lon: lon + east / (earth * Math.max(0.001, Math.cos(lat * rad))) / rad,
-});
-
 export type Projection = {
   /** Metres east and south of the middle of the map. */
   readonly flat: (lat: number, lon: number) => readonly [x: number, y: number];

@@ -629,10 +629,15 @@ body:has(.editor) .k-toast {
 .export-summary {
   display: none;
 }
+/* One line. What finds no room in it is found in the options. */
 .export-facts {
   display: flex;
   flex-wrap: wrap;
   gap: 0 11px;
+  height: 1.5em;
+  line-height: 1.5;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .export-options {
   display: grid;
@@ -760,11 +765,6 @@ body:has(.editor) .k-toast {
     padding-inline: 10px;
   }
 }
-@media (max-width: 1080px) {
-  .bar-open {
-    padding-inline: 10px;
-  }
-}
 
 /* On a phone the picture stays in sight while the settings pass below it. The tabs and the way out lie under the thumb. */
 @media (max-width: 900px) {
@@ -785,18 +785,11 @@ body:has(.editor) .k-toast {
     min-height: 63.5px;
     padding: 9px 14px;
   }
-  .bar-open {
-    font-size: 0;
-    gap: 0;
-    width: 44px;
-    padding: 0;
-  }
   .bar .cells {
     height: 44px;
   }
   .bar .cells label {
     min-height: 0;
-    padding-inline: 11px;
   }
   .paper-name {
     display: none;
@@ -821,9 +814,10 @@ body:has(.editor) .k-toast {
   .stage-picture {
     box-shadow: 0 0 0 1.5px var(--ink);
   }
+  /* Room for a photo that stands on the highest summit. */
   .timeline-line {
     --side: 18px;
-    padding-top: 34px;
+    padding-top: 42px;
   }
   .timeline-foot {
     min-height: 54px;
@@ -833,6 +827,12 @@ body:has(.editor) .k-toast {
   .timeline-time {
     min-width: 5.6em;
     font-size: 16px;
+  }
+  .post {
+    bottom: calc(var(--high) * var(--tall) + 9px);
+  }
+  .post::after {
+    height: 10px;
   }
   .post .photo-view {
     width: 30px;
@@ -957,6 +957,20 @@ body:has(.editor) .k-toast {
   .stage {
     position: static;
     height: 78dvh;
+  }
+}
+/* Narrower still, the folder speaks for itself. Its words stay for screen readers. */
+@container bar (max-width: 660px) {
+  .bar-open {
+    width: 44px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+  }
+}
+@container bar (max-width: 350px) {
+  .bar .cells label {
+    padding-inline: 8px;
   }
 }
 @media (forced-colors: active) {

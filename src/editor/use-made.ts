@@ -44,8 +44,8 @@ export type Made = {
   readonly clock: Clock | null;
 };
 
-export const titleOf = ({ title, sample, name }: Pick<Project, "title" | "sample" | "name">, track: Track): string => title ?? (sample ? sampleName(track.name) : track.name || name);
-export const noteOf = ({ note, sample }: Pick<Project, "note" | "sample">): string => note ?? (sample ? t("Trail run") : "");
+const titleOf = ({ title, sample, name }: Pick<Project, "title" | "sample" | "name">, track: Track): string => title ?? (sample ? sampleName(track.name) : track.name || name);
+const noteOf = ({ note, sample }: Pick<Project, "note" | "sample">): string => note ?? (sample ? t("Trail run") : "");
 
 type Wish = { readonly flat: Projection; readonly order: Order | "sample" };
 /** Asks for land and keeps the last one on screen until the new one is there. */

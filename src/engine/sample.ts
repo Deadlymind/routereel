@@ -6,7 +6,6 @@ import type { Stop, StopKind, Track, TrackFile } from "./track";
 
 /** Far out in the Atlantic, so that nobody goes looking for it. */
 export const sampleMiddle: Spot = { lat: 46.4, lon: -36.2 };
-export const sampleSeed = 7;
 export { lakeLevel };
 
 const start = [425, 1425, 1368] as const;

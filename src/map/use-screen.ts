@@ -24,7 +24,7 @@ export function useSeen(target: RefObject<Element | null>, once = false, margin 
 }
 
 /** True once the typefaces for this language are there. */
-export function useMapFonts(): boolean {
+function useMapFonts(): boolean {
   const lang = useLocale();
   const [ready, setReady] = useState("");
   useEffect(() => {

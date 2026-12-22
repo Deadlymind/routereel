@@ -15,8 +15,8 @@ import { outline, still, type Surface } from "@/engine/surface";
 import { wordsFor } from "@/engine/words";
 import { t } from "@/i18n";
 import { useScreen, useSeen } from "@/map/use-screen";
+import { useDark } from "@/ui/awake";
 import { Trail } from "@/ui/controls";
-import { useDark } from "@/ui/use-dark";
 import { useLocale } from "@/use-locale";
 import { door, eveningRun } from "./evening";
 
@@ -127,7 +127,7 @@ export function Hidden() {
   const kept = hidden.reduce((sum, [from, to]) => sum + to - from, 0);
 
   return (
-    <section ref={section} className="hidden-home">
+    <section ref={section}>
       <div className="hidden-head">
         <h2>Nobody needs to know where you live</h2>
         <p>

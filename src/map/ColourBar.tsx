@@ -8,7 +8,7 @@ import { measureTitle } from "./names";
 import "./colour-bar.css";
 
 /** One border of the scale, written as people read it. */
-export function writeLimit({ measure }: Pick<Scale, "measure">, words: Words, value: number): string {
+function writeLimit({ measure }: Pick<Scale, "measure">, words: Words, value: number): string {
   const { show } = converter(measure, words.units, words.tempo);
   if (measure === "slope") return words.percent(value);
   if (measure === "speed") return words.tempo === "pace" ? words.time(show(value) * 60) : words.number(show(value), show(value) % 1 ? 1 : 0);
@@ -16,7 +16,7 @@ export function writeLimit({ measure }: Pick<Scale, "measure">, words: Words, va
 }
 
 /** From where to where a step goes. */
-export function rangeOf(scale: Scale, words: Words, step: number): string {
+function rangeOf(scale: Scale, words: Words, step: number): string {
   const { limits, measure } = scale;
   const unit = measure === "speed" ? words.tempoOf(3).unit : measure === "height" ? words.height(100).unit : measure === "heart" ? words.heart(100).unit : "";
   const write = (value: number, last = true) => {
@@ -32,7 +32,7 @@ export function rangeOf(scale: Scale, words: Words, step: number): string {
 }
 
 /** Seconds spent in every step. */
-export function secondsOf(scale: Scale, route: Route): number[] | null {
+function secondsOf(scale: Scale, route: Route): number[] | null {
   if (!route.t) return null;
   const spent = scale.limits.map(() => 0);
   spent.push(0);

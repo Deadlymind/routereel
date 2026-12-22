@@ -32,7 +32,7 @@ async function shrink(file: Blob): Promise<Blob> {
   return blob;
 }
 
-export type Taken = { readonly pictures: Picture[]; readonly failed: { readonly name: string; readonly why: unknown }[]; /** How many had nothing in them that says where they belong. */ readonly lost: number };
+type Taken = { readonly pictures: Picture[]; readonly failed: { readonly name: string; readonly why: unknown }[]; /** How many had nothing in them that says where they belong. */ readonly lost: number };
 
 export async function takePhotos(files: readonly File[], whole: Route, flat: Projection, metres: number): Promise<Taken> {
   const failed: { name: string; why: unknown }[] = [];

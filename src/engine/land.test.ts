@@ -48,6 +48,24 @@ describe("contour lines", () => {
     expect(land.water).toBeNull();
     expect(cut(cone(), 0, 10).water).not.toBeNull();
   });
+
+  it("never run along the end of the grid, which would show as a ruler line", () => {
+    const grid = cone();
+    const half = (grid.cell * (grid.size - 1)) / 2;
+    const land = cut(grid, 5, 10);
+    const shapes = [...land.plates.map((plate) => plate.area), land.water?.area].flatMap((area) => [...(area?.parts ?? [])]);
+    let far = 0;
+    for (const ring of shapes) {
+      for (let at = 0; at < ring.length; at += 2) {
+        const away = Math.max(Math.abs(ring[at] - half), Math.abs(ring[at + 1] - half)) / half;
+        expect(away < 0.9999 || away > 6).toBe(true);
+        if (away > 6) far += 1;
+      }
+    }
+    // The slope is cut by the rim, so there was something to carry on.
+    expect(far).toBeGreaterThan(20);
+    for (const label of land.labels) expect(Math.max(Math.abs(label.x - half), Math.abs(label.y - half))).toBeLessThan(half);
+  });
 });
 
 describe("the land beside a route", () => {

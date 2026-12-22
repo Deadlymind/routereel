@@ -12,7 +12,7 @@ import { wordsFor } from "@/engine/words";
 import { t } from "@/i18n";
 import { sampleRoute } from "@/map/sample-scene";
 import { type Room, useScreen, useSeen } from "@/map/use-screen";
-import { useDark } from "@/ui/use-dark";
+import { useDark } from "@/ui/awake";
 import { useLocale } from "@/use-locale";
 
 /** Where the heights are written, as shares of the way. */

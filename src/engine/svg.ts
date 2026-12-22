@@ -5,7 +5,7 @@ const clean = (text: string) => text.replace(/[&<>"]/g, (sign) => ({ "&": "&amp;
 const short = (value: number) => String(Math.round(value * 10) / 10);
 
 /** Path data. Round outlines bend through the middle of each stretch, like the canvas does it. */
-export function pathData({ parts, closed, round }: Outline, matrix: Matrix): string {
+function pathData({ parts, closed, round }: Outline, matrix: Matrix): string {
   let data = "";
   for (const part of parts) {
     const count = part.length / 2;

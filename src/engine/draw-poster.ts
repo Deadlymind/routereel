@@ -13,7 +13,7 @@ import type { Reading } from "./words";
 export type Total = { readonly reading: Reading; readonly label: string };
 
 /** What the whole way came to. The numbers chosen for the film decide what is listed. */
-export function totalsOf({ route, words, look }: Pick<Scene, "route" | "words" | "look">): Total[] {
+function totalsOf({ route, words, look }: Pick<Scene, "route" | "words" | "look">): Total[] {
   const all: Total[] = [];
   const has = (figure: (typeof look.figures)[number]) => look.figures.includes(figure);
   if (has("distance")) all.push({ reading: words.distance(route.length, 1), label: t("Distance") });
@@ -140,8 +140,8 @@ export function planPoster(surface: Surface, scene: Scene): PosterPlan {
   const at = metres > 0 ? places.find(({ x, y }) => vacant(x, y)) : undefined;
   const bar = at ? { ...at, metres, text } : null;
   const barBox: Box[] = bar ? [{ x: bar.x - 20 * unit, y: bar.y - 44 * unit, width: long + 40 * unit, height: 80 * unit }] : [];
-  const sides = placeNames(surface, scene, whole, unit, [{ x: 0, y: 0, width, height: top - 12 * unit }, { x: 0, y: mix(foot, peak, 0.8), width, height }, ...barBox]);
-  return { layout: { unit, margin, free, foot, peak, numbers: bottom, figures: [] }, whole, sides, title, titleAt, noteAt, note, totals, columns, row: rowOf(surface, totals, columns, numbersRoom, unit), numbersFrom: lying ? width - margin - numbersRoom : margin, numbersRoom, bar };
+  const sides = placeNames(surface, scene, whole, { unit, letters: 1 }, [{ x: 0, y: 0, width, height: top - 12 * unit }, { x: 0, y: mix(foot, peak, 0.8), width, height }, ...barBox]);
+  return { layout: { unit, letters: 1, margin, free, foot, peak, numbers: bottom, figures: [] }, whole, sides, title, titleAt, noteAt, note, totals, columns, row: rowOf(surface, totals, columns, numbersRoom, unit), numbersFrom: lying ? width - margin - numbersRoom : margin, numbersRoom, bar };
 }
 
 const done = (route: Scene["route"]): Tick => ({ metres: route.length, pause: null, close: 0, finish: 1, begin: 1 });

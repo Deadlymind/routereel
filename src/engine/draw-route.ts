@@ -1,7 +1,8 @@
-// Draws what lies on the land: the way, its marks and names, the marker, the photos.
+// Draws what lies on the land: the way, its marks and names, and the marker.
 import { type Box, onScreen, type View } from "./camera";
-import { clamp, soft } from "./numbers";
-import { type Print, type Scene, type Sign, spotOn, stretches, type Trace } from "./scene";
+import { pin } from "./draw-photos";
+import { soft } from "./numbers";
+import { type Scene, type Sign, spotOn, stretches, type Trace } from "./scene";
 import { blend } from "./sheets";
 import { outline, polygon, still, type Surface } from "./surface";
 
@@ -54,7 +55,7 @@ export function drawRoute(surface: Surface, scene: Scene, view: View, metres: nu
 }
 
 /** How far apart the kilometre marks are, so that there are about ten. */
-export function markStep(length: number, units: "km" | "mi"): number {
+function markStep(length: number, units: "km" | "mi"): number {
   const far = units === "km" ? 1000 : 1609.344;
   const count = length / far;
   return ([0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find((step) => count / step <= 14) ?? 1000) * far;
@@ -106,10 +107,13 @@ type Stand = keyof typeof stands;
 /** Water carries its name on itself. */
 export type Side = Stand | "on";
 
-function nameBox(surface: Surface, { words, land }: Scene, sign: Sign, view: View, unit: number, side: Side) {
+/** How large names are: small prints are held in the hand, films are watched on phones. */
+type Lettering = { readonly unit: number; readonly letters: number };
+
+function nameBox(surface: Surface, { words, land }: Scene, sign: Sign, view: View, { unit, letters }: Lettering, side: Side) {
   const [x, y] = onScreen(view, sign);
   const water = sign.kind === "water";
-  const size = (water ? 25 : 23) * unit;
+  const size = (water ? 25 : 23) * unit * letters;
   const weight = water ? 560 : 680;
   const height = land && sign.kind === "summit" && sign.height !== null ? words.join(words.height(sign.height)) : "";
   const wide = Math.max(surface.measure(sign.name, size, weight), height ? surface.measure(height, size * 0.82, 560) : 0);
@@ -123,8 +127,6 @@ function nameBox(surface: Surface, { words, land }: Scene, sign: Sign, view: Vie
 
 /** From this close to the edge of the picture on, a name fades out. Where it is drawn in full, it stands further in. */
 const edge = 31;
-/** The small print of a photo, in units: how large it is and how high it floats above its place. */
-const pin = { size: 52, lift: 12 };
 
 /**
  * Finds a side for every name: inside the picture, off everything in `avoid`,
@@ -133,7 +135,8 @@ const pin = { size: 52, lift: 12 };
  * than a tight spot. A name on the route can still be read, one letter under a
  * photo spoils it: no number of crossings weighs as much as a photo.
  */
-export function placeNames(surface: Surface, scene: Scene, view: View, unit: number, avoid: readonly Box[], strict = false, before: readonly (Side | null)[] = []): (Side | null)[] {
+export function placeNames(surface: Surface, scene: Scene, view: View, lettering: Lettering, avoid: readonly Box[], strict = false, before: readonly (Side | null)[] = []): (Side | null)[] {
+  const { unit } = lettering;
   const { rail, route, land, signs } = scene;
   const [middle] = onScreen(view, { x: rail.x.reduce((sum, x) => sum + x, 0) / rail.x.length, y: 0, z: scene.pose.base });
   const way = signs.length ? Array.from({ length: 240 }, (_, index) => onScreen(view, spotOn(route, land, (route.length * index) / 239))) : [];
@@ -152,7 +155,7 @@ export function placeNames(surface: Surface, scene: Scene, view: View, unit: num
     let best: Side | null = away;
     let least = Number.POSITIVE_INFINITY;
     for (const side of Object.keys(stands) as Stand[]) {
-      const { left, top, wide, tall } = nameBox(surface, scene, sign, view, unit, side);
+      const { left, top, wide, tall } = nameBox(surface, scene, sign, view, lettering, side);
       const area = wide * tall || 1;
       const over = Math.max(0, inset - left, left + wide + inset - surface.width) + Math.max(0, inset - top, top + tall + inset - surface.height);
       let cost = side === away ? 0 : side === higher ? 9 : stands[side].cost;
@@ -171,28 +174,32 @@ export function placeNames(surface: Surface, scene: Scene, view: View, unit: num
     }
     if (strict && least >= 550) return null;
     if (best) {
-      const { left, top, wide, tall } = nameBox(surface, scene, sign, view, unit, best);
+      const { left, top, wide, tall } = nameBox(surface, scene, sign, view, lettering, best);
       taken.push({ x: left, y: top, width: wide, height: tall });
     }
     return best;
   });
 }
 
+/** Something that lies on top of the map. Names step back from it, as far as it has come, and are gone when it reaches `depth` units into them. */
+export type Cover = { readonly box: Box; readonly share: number; readonly depth: number };
+
 /** Names of places, with the symbol of what they are. */
-export function drawSigns(surface: Surface, scene: Scene, view: View, unit: number, sides: readonly (Side | null)[], heading?: Box): void {
+export function drawSigns(surface: Surface, scene: Scene, view: View, lettering: Lettering, sides: readonly (Side | null)[], covers: readonly Cover[] = []): void {
+  const { unit } = lettering;
   const { sheet, signs } = scene;
   const taken: Box[] = [];
   signs.forEach((sign, index) => {
     const side = sides[index] ?? null;
-    const { x, y, left, top, wide, tall, size, weight, height, water, align } = nameBox(surface, scene, sign, view, unit, side ?? "right");
+    const { x, y, left, top, wide, tall, size, weight, height, water, align } = nameBox(surface, scene, sign, view, lettering, side ?? "right");
     if (x < -60 * unit || y < -40 * unit || x > surface.width + 60 * unit || y > surface.height + 40 * unit) return;
     if (taken.some((box) => left < box.x + box.width && left + wide > box.x && top < box.y + box.height && top + tall > box.y)) return;
     drawSymbol(surface, sign, x, y, unit, sheet.ink, sheet.halo);
-    // A name that is about to leave the picture or to run under the title is gone before it is cut. Half a word looks like a mistake.
+    // A name that is about to leave the picture or to run under the title or a photo is gone before it is cut. Half a word looks like a mistake.
     const inset = edge * unit;
     const out = Math.max(inset - left, left + wide + inset - surface.width, inset - top, top + tall + inset - surface.height);
-    const under = heading ? Math.min(heading.x + heading.width - left, left + wide - heading.x, heading.y + heading.height - top, top + tall - heading.y) : 0;
-    const alpha = (1 - soft(out / (27 * unit))) * (1 - soft(under / (26 * unit)));
+    let alpha = 1 - soft(out / (27 * unit));
+    for (const { box, share, depth } of covers) alpha *= 1 - share * soft(Math.min(box.x + box.width - left, left + wide - box.x, box.y + box.height - top, top + tall - box.y) / (depth * unit));
     if (!side || alpha < 0.02) return;
     taken.push({ x: left, y: top, width: wide, height: tall });
     const at = align === "left" ? left : align === "right" ? left + wide : x;
@@ -207,72 +214,4 @@ export function drawMarker(surface: Surface, x: number, y: number, unit: number,
   surface.disc(x, y + 2.5 * unit, r + 1.5 * unit, "#000000", 0.18);
   surface.disc(x, y, r, rim);
   surface.disc(x, y, r * 0.66, colour);
-}
-
-/** Small prints pinned to the places already passed. */
-export function drawPins(surface: Surface, scene: Scene, view: View, metres: number, unit: number, showing: number | null, grown: (index: number) => number): void {
-  scene.prints.forEach((print, index) => {
-    if (index === showing) return;
-    const share = print.metres <= metres + 0.5 ? grown(index) : 0;
-    if (share <= 0) return;
-    const [x, y] = onScreen(view, print);
-    const size = pin.size * unit * share;
-    const middle = y - size * 0.5 - pin.lift * unit * share;
-    surface.fill(polygon(x - 6 * unit * share, y - 13 * unit * share, x + 6 * unit * share, y - 13 * unit * share, x, y), still, "#ffffff");
-    paper(surface, x, middle, size, size, 0, unit * share, 4 * unit * share);
-    surface.photo(print.photo, x - size / 2 + 4 * unit * share, middle - size / 2 + 4 * unit * share, size - 8 * unit * share, size - 8 * unit * share);
-  });
-}
-
-function paper(surface: Surface, x: number, y: number, width: number, height: number, turn: number, unit: number, lift: number): void {
-  const cos = Math.cos(turn);
-  const sin = Math.sin(turn);
-  const corners = (dx: number, dy: number) => polygon(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => [x + dx + (a * width * cos - b * height * sin) / 2, y + dy + (a * width * sin + b * height * cos) / 2]));
-  surface.fill(corners(lift * 0.4, lift), still, "#0b1712", 0.16);
-  surface.fill(corners(0, 1.2 * unit), still, "#0b1712", 0.2);
-  surface.fill(corners(0, 0), still, "#ffffff");
-}
-
-/** One photo in front of everything, growing out of the place where it was taken. */
-export function drawPrint(surface: Surface, print: Print, index: number, view: View, box: { x: number; y: number; width: number; height: number }, { share, seconds }: { share: number; seconds: number }, unit: number, ink: string): void {
-  const [px, py] = onScreen(view, print);
-  const total = share > 0 ? seconds / share : 1;
-  const grow = soft(seconds / 0.32) * soft((total - seconds) / 0.26);
-  if (grow <= 0.001) return;
-  const wide = box.width > box.height;
-  const caption = print.caption.trim();
-  const rim = 13 * unit;
-  const foot = caption ? 46 * unit : 0;
-  const ratio = clamp(print.photo.width / print.photo.height, 0.55, 1.9);
-  // As large as fits, but the way stays in sight.
-  const mostWide = box.width * (wide ? 0.5 : 0.8);
-  const mostTall = box.height * (wide ? 0.86 : 0.52);
-  const tall = Math.min(mostTall - foot - rim * 2, (mostWide - rim * 2) / ratio);
-  const width = tall * ratio + rim * 2;
-  const height = tall + rim * 2 + foot;
-  const turn = ((index * 7) % 5) * 0.012 - 0.024;
-  let x = px + (px < box.x + box.width / 2 ? 1 : -1) * (width / 2 + 54 * unit);
-  let y = py - height * 0.12;
-  if (!wide) {
-    x = box.x + box.width / 2;
-    y = py + (py > box.y + box.height / 2 ? -1 : 1) * (height / 2 + 54 * unit);
-  }
-  x = clamp(x, box.x + width / 2, box.x + box.width - width / 2);
-  y = clamp(y, box.y + height / 2, box.y + box.height - height / 2);
-  const cx = px + (x - px) * grow;
-  const cy = py + (y - py) * grow;
-  surface.stroke(outline([Float32Array.from([px, py, cx, cy])], false), still, { colour: "#ffffff", width: 4 * unit });
-  paper(surface, cx, cy, width * grow, height * grow, turn, unit, 12 * unit * grow);
-  const down = (-foot / 2) * grow;
-  const mx = cx - Math.sin(turn) * down;
-  const my = cy + Math.cos(turn) * down;
-  surface.photo(print.photo, mx - ((width - rim * 2) / 2) * grow, my - (tall / 2) * grow, (width - rim * 2) * grow, tall * grow, turn);
-  if (caption && grow > 0.6) {
-    let size = 25 * unit;
-    const room = width - rim * 2;
-    const long = surface.measure(caption, size, 600);
-    if (long > room) size = Math.max(size * 0.62, (size * room) / long);
-    const at = (height / 2 - foot / 2 - rim * 0.45 + size * 0.36) * grow;
-    surface.text(caption, cx - Math.sin(turn) * at, cy + Math.cos(turn) * at, { size: size * grow, weight: 600, colour: ink, align: "center", turn, alpha: soft((grow - 0.6) / 0.4) });
-  }
 }

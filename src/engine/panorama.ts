@@ -7,7 +7,7 @@ import { clamp, mix } from "./numbers";
 import { blend } from "./sheets";
 import { polygon, still, type Surface } from "./surface";
 
-export type Outlook = {
+type Outlook = {
   readonly x: number;
   readonly y: number;
   /** Radians clockwise from north. */

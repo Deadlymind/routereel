@@ -337,7 +337,7 @@ export function Editor() {
     { id: "film", title: t("Make a film"), group: "Film", run: () => edit({ as: "film" }), when: !film },
     { id: "poster", title: t("Make a poster"), group: "Film", run: () => edit({ as: "poster" }), when: film },
     { id: "flat", title: project.look.tilt < 0.1 ? t("Show the map in relief") : t("Show the map flat"), group: "Map", keys: "f", run: () => paint(project.look.tilt < 0.1 ? { tilt: 0.9 } : { tilt: 0, turn: 0 }) },
-    { id: "escape", title: t("Let go"), group: "Edit", keys: "escape", run: () => {
+    { id: "escape", title: t("Deselect"), group: "Edit", keys: "escape", run: () => {
       setPicked(null);
       setFocus(null);
     }, when: picked !== null || focus !== null, onlyKeys: true },

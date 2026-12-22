@@ -63,7 +63,7 @@ export type Project = {
 export const limits = { radius: [50, 2000], seconds: [3, 60], hold: [0.5, 8], weight: [3, 16], zoom: [1.2, 6], title: 60, note: 60, pictures: 24 } as const;
 
 /** The same file always gets the same land. */
-export const seedOf = ({ lat, lon }: Track): number => Math.floor(Math.abs(lat[0] * 7919 + lon[0] * 104_729 + lat.length)) % 9973;
+const seedOf = ({ lat, lon }: Track): number => Math.floor(Math.abs(lat[0] * 7919 + lon[0] * 104_729 + lat.length)) % 9973;
 
 /** A new project for a file. How the picture looks is kept from the one before; what belongs to the route begins anew. */
 export function newProject(file: TrackFile, name: string, before?: Project): Project {

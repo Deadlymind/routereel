@@ -12,10 +12,10 @@ import { enterEditor } from "@/editor/entry";
 import { t } from "@/i18n";
 import { sampleRoute, sampleSigns, useSampleLand } from "@/map/sample-scene";
 import { useScreen } from "@/map/use-screen";
+import { useDark } from "@/ui/awake";
 import { Choice } from "@/ui/controls";
 import { useFrames, useGlide, useStill } from "@/ui/motion";
 import { Ridge } from "@/ui/Ridge";
-import { useDark } from "@/ui/use-dark";
 import { useLocale } from "@/use-locale";
 import { useFileDoor } from "./door";
 
@@ -24,7 +24,7 @@ const relief = startLook.tilt;
 const film = 20;
 
 /** Heights along the way between 0 and 1, for the ridge. */
-export function shapeOf(route: Route, count = 260): number[] {
+function shapeOf(route: Route, count = 260): number[] {
   const low = route.low ?? 0;
   const range = (route.high ?? 0) - low || 1;
   return Array.from(ridgeLine(route, count), (height) => 0.1 + (0.9 * (height - low)) / range);

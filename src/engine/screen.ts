@@ -3,12 +3,12 @@
 import type { Box, View } from "./camera";
 import { type Brush, CanvasSurface } from "./canvas";
 import type { Tick } from "./clock";
-import { type Bare, drawFrame, drawMap, type Prepared, prepareBare, prepareFrame } from "./draw-frame";
+import { type Bare, drawFrame, drawMap, type Prepared, prepareBare, prepareFrame, viewOf } from "./draw-frame";
 import { landSteps } from "./draw-land";
 import { drawPoster, planPoster, type PosterPlan } from "./draw-poster";
 import type { Side } from "./draw-route";
 import { LandPlates, makeCanvas } from "./plates";
-import { type Scene, viewAt } from "./scene";
+import type { Scene } from "./scene";
 import type { Surface } from "./surface";
 
 export type Showing = {
@@ -73,7 +73,7 @@ export class Screen {
   /** The view of the last picture, to find out what lies under the pointer. */
   view(): View | null {
     const { showing, prepared } = this;
-    return showing && prepared ? viewAt(showing.scene, prepared.layout.free, showing.tick, prepared.whole) : null;
+    return showing && prepared ? viewOf(showing.scene, showing.tick, prepared) : null;
   }
 
   private prepare(surface: CanvasSurface, { scene, as = "film" }: Showing): Prepared | PosterPlan {
@@ -97,7 +97,7 @@ export class Screen {
     let missing = false;
     const paintLand = (_: unknown, view: View) => {
       if (!moving) {
-        this.plates.prepare(scene, whole, surface.width, surface.height, layout.unit);
+        this.plates.prepare(scene, whole, surface.width, surface.height, layout.unit, prepared.cards);
         missing = !this.plates.work(11);
         if (this.plates.paint(brush, view, tick.close)) return;
       }

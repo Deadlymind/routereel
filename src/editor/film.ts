@@ -23,7 +23,7 @@ export async function makeFilm({ scene, clock, width, height, fps, container, si
   const plates = new LandPlates(family, width * height > 2_500_000);
   try {
     const prepared = prepareFrame(surface, scene);
-    plates.prepare(scene, prepared.whole, width, height, prepared.layout.unit);
+    plates.prepare(scene, prepared.whole, width, height, prepared.layout.unit, prepared.cards);
     while (!plates.work(14)) {
       signal.throwIfAborted();
       await breathe();

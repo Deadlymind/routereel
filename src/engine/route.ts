@@ -473,7 +473,7 @@ export function nearest(route: Route, x: number, y: number, wanted?: (metres: nu
 }
 
 /** Which points of a line are worth drawing: the others lie on it within the tolerance (Douglas and Peucker). */
-export function worthDrawing(x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<number> | null, from: number, to: number, tolerance: number): number[] {
+function worthDrawing(x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<number> | null, from: number, to: number, tolerance: number): number[] {
   const keep = new Uint8Array(to - from);
   keep[0] = 1;
   keep[to - from - 1] = 1;

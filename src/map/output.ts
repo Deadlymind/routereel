@@ -38,8 +38,8 @@ export async function stillPng(still: Still): Promise<Blob> {
   const surface = new CanvasSurface(brush, family);
   const plates = new LandPlates(family, width * height > 2_500_000);
   try {
-    const ready = async ({ whole, layout }: Prepared) => {
-      plates.prepare(scene, whole, width, height, layout.unit);
+    const ready = async ({ whole, layout, cards }: Prepared) => {
+      plates.prepare(scene, whole, width, height, layout.unit, cards);
       while (!plates.work(14)) await breathe();
     };
     if (still.as === "poster") {

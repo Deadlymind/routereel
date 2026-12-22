@@ -1,6 +1,6 @@
 "use client";
-import { useSyncExternalStore } from "react";
 import { Keys } from "@/kit";
+import { useAwake } from "@/ui/awake";
 
 const keys: readonly [text: string, combination: string][] = [
   ["Play and pause", "space"],
@@ -13,11 +13,10 @@ const keys: readonly [text: string, combination: string][] = [
   ["Save the video or the poster", "mod+s"],
   ["Show all keys", "?"],
 ];
-const never = () => () => undefined;
 
 /** Written with the signs of the keyboard in front of the visitor, so they appear once the page runs there. */
 export function KeyList() {
-  const here = useSyncExternalStore(never, () => true, () => false);
+  const here = useAwake();
   return (
     <dl className="pairs">
       {keys.map(([text, combination]) => (

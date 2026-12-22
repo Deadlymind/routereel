@@ -1,13 +1,11 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { useAwake } from "@/ui/awake";
 import { Editor } from "./Editor";
 import "./editor.css";
 
-const never = () => () => undefined;
-
 /** The editor needs a browser: a canvas, storage, the language of the visitor. Until then its place is kept free. */
 export function Workshop() {
-  const here = useSyncExternalStore(never, () => true, () => false);
+  const here = useAwake();
   if (here) return <Editor />;
   return (
     <div className="editor waiting">

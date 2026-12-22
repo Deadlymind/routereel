@@ -9,8 +9,8 @@ import { ColourBar } from "@/map/ColourBar";
 import { measureTitle } from "@/map/names";
 import { sampleRoute, sampleSigns, useSampleLand } from "@/map/sample-scene";
 import { useScreen, useSeen } from "@/map/use-screen";
+import { useDark } from "@/ui/awake";
 import { Choice } from "@/ui/controls";
-import { useDark } from "@/ui/use-dark";
 import { useLocale } from "@/use-locale";
 
 /** The line coloured by what happened on it. Each part of the scale finds its places on the map. */

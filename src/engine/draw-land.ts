@@ -5,7 +5,7 @@ import { clamp, roundStep } from "./numbers";
 import { blend, type Sheet, tint } from "./sheets";
 import { type Outline, outline, place, polygon, still, type Surface } from "./surface";
 
-export type LandLook = {
+type LandLook = {
   /** One for a picture 1000 pixels across its shorter side. */
   readonly unit: number;
   readonly lines: boolean;

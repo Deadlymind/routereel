@@ -668,6 +668,22 @@ test.describe("the look of it", () => {
     });
   }
 
+  test("fits into every window between a phone and a desk", async ({ page }) => {
+    await editor(page);
+    for (const [width, height] of [[1024, 768], [920, 700], [700, 900], [320, 640], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      await settle(page, 500);
+      await shoot(page, `app-${width}`);
+      expect(await overflow(page)).toEqual([]);
+      // Nothing in the bar lies on top of its neighbour.
+      const parts = await page.locator(".bar-open, .bar-name, .bar-make .cells, .bar-undo").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON()));
+      expect(parts).toHaveLength(5);
+      for (const [index, a] of parts.entries()) {
+        for (const b of parts.slice(index + 1)) expect([width, a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1]).toEqual([width, true]);
+      }
+    }
+  });
+
   for (const lang of ["de", "ar", "ja"]) {
     test(`fits into ${lang}`, async ({ page }) => {
       await page.goto(`/editor/?lang=${lang}`);

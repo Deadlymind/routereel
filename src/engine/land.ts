@@ -165,6 +165,27 @@ export function rings(grid: Grid, level: number, smallest = 0, heights = framed(
   return found;
 }
 
+/** Whether a place lies on the rim of the grid or beyond it. */
+const outside = ({ x, y, size, cell }: Grid, east: number, south: number): boolean => Math.max(Math.abs(east - x - (cell * (size - 1)) / 2), Math.abs(south - y - (cell * (size - 1)) / 2)) > (cell * (size - 1)) / 2 - cell * 0.01;
+
+/**
+ * Past the grid the land goes on as it is at its rim. What rings have there is
+ * moved outwards, further than any picture reaches, or the end of the grid
+ * would show as a straight line across the plain.
+ */
+function carriedOn(all: readonly Float32Array[], grid: Grid): readonly Float32Array[] {
+  const middleX = grid.x + (grid.cell * (grid.size - 1)) / 2;
+  const middleY = grid.y + (grid.cell * (grid.size - 1)) / 2;
+  for (const ring of all) {
+    for (let at = 0; at < ring.length; at += 2) {
+      if (!outside(grid, ring[at], ring[at + 1])) continue;
+      ring[at] = middleX + (ring[at] - middleX) * 7;
+      ring[at + 1] = middleY + (ring[at + 1] - middleY) * 7;
+    }
+  }
+  return all;
+}
+
 /** Splits rings into the stretches that face a light in the north-west and those that turn away from it. */
 function lighting(all: readonly Float32Array[]): { lit: Float32Array[]; shade: Float32Array[] } {
   const lit: Float32Array[] = [];
@@ -223,6 +244,7 @@ function labels(plates: readonly Plate[], grid: Grid, water: number | null): Lab
           const b = (at + reach) % count;
           const x = ring[at * 2];
           const y = ring[at * 2 + 1];
+          if (outside(grid, ring[a * 2], ring[a * 2 + 1]) || outside(grid, x, y) || outside(grid, ring[b * 2], ring[b * 2 + 1])) continue;
           const across = Math.hypot(ring[b * 2] - ring[a * 2], ring[b * 2 + 1] - ring[a * 2 + 1]);
           const along = Math.hypot(x - ring[a * 2], y - ring[a * 2 + 1]) + Math.hypot(ring[b * 2] - x, ring[b * 2 + 1] - y);
           if (across / along <= straight) continue;
@@ -264,14 +286,14 @@ export function cut(grid: Grid, water: number | null = null, step?: number): Lan
   const plates: Plate[] = [];
   for (let level = Math.floor(low / apart) * apart + apart; level < high; level += apart) {
     const height = Math.round(level * 1000) / 1000;
-    const edges = rings(grid, height, smallest, heights);
+    const edges = carriedOn(rings(grid, height, smallest, heights), grid);
     if (!edges.length) continue;
     const { lit, shade } = lighting(edges);
     plates.push({ height, heavy: Math.round(height / apart) % 5 === 0, area: outline(edges, true, true), lit: outline(lit, false, true), shade: outline(shade, false, true) });
   }
   let flooded: Land["water"] = null;
   if (water !== null && water > low) {
-    const below = rings({ ...grid, heights: grid.heights.map((height) => -height) }, -water, smallest);
+    const below = carriedOn(rings({ ...grid, heights: grid.heights.map((height) => -height) }, -water, smallest), grid);
     if (below.length) flooded = { level: water, area: outline(below, true, true) };
   }
   const together = (pick: (plate: Plate) => Outline, some: (plate: Plate) => boolean, closed: boolean) => outline(plates.filter(some).flatMap((plate) => [...pick(plate).parts]), closed, true);
@@ -292,14 +314,24 @@ export function cut(grid: Grid, water: number | null = null, step?: number): Lan
   };
 }
 
-/** Lets the land run out flat towards the rim, so that no layer ends in a cut. */
+const shores = rough(71, 3, 0.55);
+/**
+ * Lets the land run out flat towards the rim, so that no layer ends in a cut.
+ * It does so along a wandering line: nothing in nature is as straight as the
+ * edge of a grid.
+ */
 function calmRim(grid: Grid, floor: number): void {
   const { size, heights } = grid;
-  const rim = size * 0.16;
+  const middle = (size - 1) / 2;
   for (let j = 0; j < size; j += 1) {
+    const v = (j - middle) / middle;
     for (let i = 0; i < size; i += 1) {
-      const edge = Math.min(i, j, size - 1 - i, size - 1 - j);
-      if (edge < rim) heights[j * size + i] = floor + (heights[j * size + i] - floor) * soft(edge / rim);
+      const u = (i - middle) / middle;
+      // From 0 on the rim to 1 in the middle, along a square with round corners.
+      const inside = Math.max(0, 1 - (u ** 4 + v ** 4) ** 0.25);
+      if (inside >= 0.42) continue;
+      const share = soft((inside / 0.3) * (1.25 + clamp(shores(u * 3.1, v * 3.1), -1, 1) * 0.5));
+      heights[j * size + i] = floor + (heights[j * size + i] - floor) * share;
     }
   }
 }
