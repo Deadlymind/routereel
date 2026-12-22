@@ -568,7 +568,8 @@ test.describe("the editor", () => {
     await settle(page);
     await page.getByRole("button", { name: "Open this route in the editor" }).click();
     await expect(page.locator(".bar-name strong")).toHaveText("Sample trail", { timeout: 20_000 });
-    expect((await openings(page)).map((one) => one.replace(/ \S+$/, ""))).toEqual(["Sample trail"]);
+    // The list only grows: had the other work been seen first, it would stay in it.
+    await expect.poll(async () => (await openings(page)).map((one) => one.replace(/ \S+$/, ""))).toEqual(["Sample trail"]);
     await page.getByRole("button", { name: "Back to it" }).click();
     await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
   });
