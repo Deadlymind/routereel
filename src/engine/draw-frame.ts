@@ -7,8 +7,9 @@ import { converter, type Measure } from "./colour";
 import { drawLand } from "./draw-land";
 import { aside, type Card, drawPins, drawPrint, overlap, placeCard, type Room, type Shown, shownAt } from "./draw-photos";
 import { type Cover, drawMarker, drawMarks, drawRoute, drawSigns, placeNames, type Side } from "./draw-route";
-import { clamp, mix, soft } from "./numbers";
-import { metresAfter, momentAt, type Route } from "./route";
+import { clamp, metresPerFoot, mix, soft } from "./numbers";
+import { type Standing, standing } from "./race";
+import { momentAt, type Route } from "./route";
 import { type Figure, type Scene, spotOn, viewAt, wholeView } from "./scene";
 import { outline, polygon, still, type Surface } from "./surface";
 import type { Reading, Words } from "./words";
@@ -82,7 +83,8 @@ const isWide = ({ width, height }: Pick<Surface, "width" | "height">) => width >
 /** What stands at the top: the title, and beside it or below it the legend and who leads the race. */
 type Heads = { readonly title?: Box; readonly legend?: Box; readonly race?: Box };
 
-const legendTall = 88;
+/** How large the legend is. On a wide picture it stands in a corner, else it goes from margin to margin. */
+export const legendSize = { wide: 400, tall: 88 };
 function titleOf(surface: Surface, { title, scale, look, rival }: Scene, unit: number, margin: number): Block {
   const shared = isWide(surface) && (Boolean(scale && look.legend) || Boolean(rival));
   return titleBlock(surface, title, (surface.width - margin * 2) * (shared ? 0.6 : 1), unit);
@@ -100,7 +102,7 @@ function headsOf(surface: Surface, scene: Scene, unit: number, margin: number): 
   }
   let y = wide ? margin : (title ? title.y + title.height : margin) + 22 * unit;
   const beside = (width: number, height: number): Box => ({ x: wide !== words.rtl ? surface.width - margin - width : margin, y, width, height });
-  const legend = scale && look.legend ? beside(wide ? 400 * unit : surface.width - margin * 2, legendTall * unit) : undefined;
+  const legend = scale && look.legend ? beside(wide ? legendSize.wide * unit : surface.width - margin * 2, legendSize.tall * unit) : undefined;
   if (legend) y += legend.height + 12 * unit;
   const race = rival ? beside(Math.max(...rival.names.map((name) => surface.measure(`${name}  +0:00:00`, 30 * unit, 760))) + 34 * unit, 73 * unit) : undefined;
   return { title, legend, race };
@@ -157,7 +159,7 @@ export function ridgeAt(heights: ArrayLike<number>, share: number): number {
 /** Heights on the picture. A route without hills must not look like the Alps. */
 export function ridgeScale(route: Route, words: Words, foot: number, peak: number): (height: number) => number {
   const low = route.low ?? 0;
-  const least = words.units === "km" ? 60 : 200 * 0.3048;
+  const least = words.units === "km" ? 60 : 200 * metresPerFoot;
   const range = Math.max((route.high ?? 0) - low, least);
   return (height) => mix(foot, peak, 0.12 + (0.88 * (height - low)) / range);
 }
@@ -181,7 +183,7 @@ export function drawLegend(surface: Surface, scene: Scene, { unit, margin }: Pic
   const { scale, sheet, words, route } = scene;
   if (!scale) return;
   const wide = isWide(surface);
-  const room = wide ? 400 * unit : surface.width - margin * 2;
+  const room = wide ? legendSize.wide * unit : surface.width - margin * 2;
   const right = surface.width - margin;
   const start = wide !== words.rtl ? right - room : margin;
   const { show } = converter(scale.measure, words.units, words.tempo);
@@ -221,35 +223,26 @@ export function drawLegend(surface: Surface, scene: Scene, { unit, margin }: Pic
   });
 }
 
-/** Who is ahead, and by how much. */
-function raceGap(own: Route, other: Route, metres: number, rivalMetres: number): { ahead: 0 | 1 | 2; seconds: number; metres: number } {
-  const gap = metres - rivalMetres;
-  if (Math.abs(gap) < 5) return { ahead: 0, seconds: 0, metres: 0 };
-  // How long the one behind still needs to get to where the one in front is now.
-  const behind = gap > 0 ? other : own;
-  const now = momentAt(behind, gap > 0 ? rivalMetres : metres).t ?? 0;
-  const then = momentAt(behind, gap > 0 ? metres : rivalMetres).t ?? 0;
-  return { ahead: gap > 0 ? 1 : 2, seconds: Math.max(0, then - now), metres: Math.abs(gap) };
+export type Runner = { readonly text: string; readonly first: boolean };
+/** Both runners below each other, each with the colour of their marker. `end` puts them at the right edge. */
+export function drawRunners(surface: Surface, { sheet }: Scene, { unit, margin }: Pick<Layout, "unit" | "margin">, top: number, end: boolean, runners: readonly [Runner, Runner], alpha = 1): void {
+  const x = end ? surface.width - margin : margin;
+  const inwards = end ? -unit : unit;
+  const size = 30 * unit;
+  runners.forEach(({ text, first }, line) => {
+    const y = top + size + line * size * 1.42;
+    surface.text(text, x + 34 * inwards, y, { size, weight: first ? 760 : 560, colour: sheet.ink, align: end ? "right" : "left", halo: sheet.halo, haloWidth: 8 * unit, tabular: true, alpha });
+    surface.disc(x + 11 * inwards, y - size * 0.34, 12.5 * unit, sheet.halo, alpha);
+    surface.disc(x + 11 * inwards, y - size * 0.34, 9.5 * unit, line ? sheet.rival : sheet.route, alpha);
+  });
 }
 
-function drawRace(surface: Surface, scene: Scene, { unit, margin }: Layout, top: number, metres: number, rivalMetres: number, alpha: number): void {
-  const { rival, sheet, words, route } = scene;
+/** Who is ahead, and by how much. */
+function drawRace(surface: Surface, scene: Scene, layout: Layout, top: number, { ahead, seconds }: Standing, alpha: number): void {
+  const { rival, words } = scene;
   if (!rival) return;
-  const { ahead, seconds } = raceGap(route, rival.route, metres, rivalMetres);
-  const end = isWide(surface) !== words.rtl;
-  const x = end ? surface.width - margin : margin;
-  const align = end ? "right" : "left";
-  const size = 30 * unit;
-  [
-    { name: rival.names[0], colour: sheet.route, first: ahead === 1 },
-    { name: rival.names[1], colour: sheet.rival, first: ahead === 2 },
-  ].forEach(({ name, colour, first }, line) => {
-    const y = top + size + line * size * 1.42;
-    const text = first ? `${name}  +${words.time(seconds)}` : name;
-    surface.text(text, end ? x - 34 * unit : x + 34 * unit, y, { size, weight: first ? 760 : 560, colour: sheet.ink, align, halo: sheet.halo, haloWidth: 8 * unit, tabular: true, alpha });
-    surface.disc(end ? x - 11 * unit : x + 11 * unit, y - size * 0.34, 12.5 * unit, sheet.halo, alpha);
-    surface.disc(end ? x - 11 * unit : x + 11 * unit, y - size * 0.34, 9.5 * unit, colour, alpha);
-  });
+  const runner = (index: 0 | 1): Runner => (ahead === index + 1 ? { text: `${rival.names[index]}  +${words.time(seconds)}`, first: true } : { text: rival.names[index], first: false });
+  drawRunners(surface, scene, layout, top, isWide(surface) !== words.rtl, [runner(0), runner(1)], alpha);
 }
 
 /** The line of the profile between two shares of the way, drawn from `x` over `width`. */
@@ -262,7 +255,7 @@ export function ridgeCurve(heights: Float32Array, y: (height: number) => number,
   return points;
 }
 
-function drawBand(surface: Surface, scene: Scene, layout: Layout, metres: number, rivalMetres: number, finish: number): void {
+function drawBand(surface: Surface, scene: Scene, layout: Layout, metres: number, race: Standing | null, finish: number): void {
   const { route, sheet, words, look } = scene;
   const { unit, margin, foot, peak, numbers, figures } = layout;
   const { width, height } = surface;
@@ -294,7 +287,8 @@ function drawBand(surface: Surface, scene: Scene, layout: Layout, metres: number
     surface.stroke(outline([Float32Array.from([0, foot, width, foot])], false), still, { colour: sheet.ridgeQuiet, width: 3 * unit, alpha: 0.5 });
     if (share > 0) surface.stroke(outline([Float32Array.from([rail.x, foot, ...place(metres)])], false), still, { colour: sheet.route, width: 8 * unit });
   }
-  if (scene.rival) drawMarker(surface, ...place(rivalMetres), unit, sheet.rival, sheet.ridgeInk, 0.8);
+  // The profile belongs to the first one. The other stands at the same share of the way.
+  if (scene.rival && race) drawMarker(surface, ...place((race.metres / scene.rival.route.length) * route.length), unit, sheet.rival, sheet.ridgeInk, 0.8);
   drawMarker(surface, ...place(metres), unit, sheet.route, sheet.ridgeInk, 0.9);
   if (!figures.length) return;
   const now = momentAt(route, metres);
@@ -394,13 +388,7 @@ export function prepareBare(surface: Surface, scene: Scene, { box: free, unit, a
   return { layout, whole, sides: placeNames(surface, scene, whole, layout, avoid, true, before) };
 }
 
-/** Where the other one is in a race when the first has come this far. */
-function rivalAt(scene: Scene, metres: number): number {
-  if (!scene.rival) return 0;
-  const time = momentAt(scene.route, metres).t;
-  // Two planned routes have no times. They are walked side by side.
-  return time === null || !scene.rival.route.duration ? (metres / scene.route.length) * scene.rival.route.length : metresAfter(scene.rival.route, time);
-}
+const raceAt = ({ route, rival }: Scene, metres: number): Standing | null => rival && standing(route, rival.route, metres);
 
 export type Frame = {
   readonly scene: Scene;
@@ -426,16 +414,15 @@ function paintMap(surface: Surface, { scene, tick, prepared, paintLand, focus = 
   const { look, sheet } = scene;
   if (paintLand) paintLand(surface, view);
   else drawLand(surface, scene.land, view, sheet, { unit, lines: look.lines, heights: look.lines });
-  // The other one runs on after the first has arrived.
-  const other = rivalAt(scene, tick.metres);
-  drawRoute(surface, scene, view, tick.metres, unit, other, focus);
+  const race = raceAt(scene, tick.metres);
+  drawRoute(surface, scene, view, tick.metres, unit, race?.metres, focus);
   if (look.marks) drawMarks(surface, scene, view, unit);
   if (look.places) drawSigns(surface, scene, view, layout, sides, covers);
   const passed = 260 / Math.max(1, scene.route.length / 40);
   drawPins(surface, scene, view, tick.metres, unit, tick.pause?.index ?? null, (index) => soft((tick.metres - scene.prints[index].metres) / passed + (tick.pause ? 1 : 0) + tick.finish));
   if (!marker) return;
-  if (scene.rival) {
-    const [rx, ry] = onScreen(view, spotOn(scene.rival.route, scene.land, other));
+  if (scene.rival && race) {
+    const [rx, ry] = onScreen(view, spotOn(scene.rival.route, scene.land, race.metres));
     drawMarker(surface, rx, ry, unit, sheet.rival, sheet.casing, 0.85);
   }
   const [x, y] = onScreen(view, spotOn(scene.route, scene.land, tick.metres));
@@ -447,6 +434,7 @@ export function drawFrame(surface: Surface, frame: Frame): void {
   const { layout, heads = {}, cards } = prepared;
   const { unit } = layout;
   const view = viewOf(scene, tick, prepared);
+  const race = raceAt(scene, tick.metres);
   const shown: Shown | null = shownAt(scene, tick, view, cards, roomOf(surface, layout, heads));
   // A title under a photo cannot be read. It comes back when the photo is gone.
   const alpha = shown && boxesOf(heads).some((head) => overlap(head, shown.box)) ? 1 - shown.grow : 1;
@@ -454,8 +442,8 @@ export function drawFrame(surface: Surface, frame: Frame): void {
   if (alpha > 0.01) {
     drawTitle(surface, scene, layout, alpha);
     if (heads.legend) drawLegend(surface, scene, layout, heads.legend.y, alpha);
-    if (heads.race) drawRace(surface, scene, layout, heads.race.y, tick.metres, rivalAt(scene, tick.metres), alpha);
+    if (heads.race && race) drawRace(surface, scene, layout, heads.race.y, race, alpha);
   }
-  drawBand(surface, scene, layout, tick.metres, rivalAt(scene, tick.metres), tick.finish);
+  drawBand(surface, scene, layout, tick.metres, race, tick.finish);
   if (shown) drawPrint(surface, shown, unit, "#1e3b2f");
 }

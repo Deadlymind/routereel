@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { projection } from "./geo";
-import { climbed, endsOf, isHidden, metresOf, momentAt, nearest, outside, pointAt, prepare, traceOf, zonesFor } from "./route";
+import { climbed, endsOf, isHidden, metresOf, momentAt, nearby, nearest, outside, pointAt, prepare, traceOf, zonesFor } from "./route";
 import { sampleMiddle, sampleTrack } from "./sample";
 import { type Track, TrackBuilder } from "./track";
 
@@ -40,6 +40,17 @@ describe("measuring", () => {
     const { points } = traceOf(route);
     expect(points.length).toBeLessThanOrEqual(3700);
     expect(points[points.length - 1]).toBe(route.count - 1);
+  });
+
+  it("draws a watch that lay on a table for a whole day", () => {
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647 - 0.5;
+    };
+    const { points } = traceOf(routeOf(build(Array.from({ length: 150_000 }, () => [random() / 2000, random() / 2000]))));
+    expect(points.length).toBeLessThanOrEqual(3600);
+    expect(points[points.length - 1]).toBe(149_999);
   });
 
   it("counts a real climb once, whatever wobbles on top of it", () => {
@@ -164,5 +175,16 @@ describe("places on the way", () => {
     const found = nearest(route, route.x[0] + 1234, 40);
     expect(found.metres).toBeCloseTo(1234, 0);
     expect(found.away).toBeCloseTo(40, 0);
+  });
+
+  it("keeps the names that stand next to the way when a file is full of them", () => {
+    const places = Array.from({ length: 900 }, (_, index) => ({ x: route.x[index % 101], y: (index * 137) % 9000, index }));
+    const shown = nearby(route, places, 60);
+    expect(shown).toHaveLength(60);
+    const farthest = Math.max(...shown.map(({ y }) => y));
+    expect(places.filter(({ y }) => y < farthest).every((place) => shown.includes(place))).toBe(true);
+    // In the order of the file, and all of them when there are few.
+    expect(shown.map(({ index }) => index)).toEqual([...shown.map(({ index }) => index)].sort((a, b) => a - b));
+    expect(nearby(route, places.slice(0, 60), 60)).toHaveLength(60);
   });
 });

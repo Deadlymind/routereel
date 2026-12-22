@@ -5,7 +5,6 @@ import { ToolError, clamp, explain, soft } from "@/engine/numbers";
 import { metresOf, momentAt, pointAt } from "@/engine/route";
 import { readFile } from "@/engine/read";
 import { sampleTrack } from "@/engine/sample";
-import type { Look } from "@/engine/scene";
 import { writeGpx } from "@/engine/gpx";
 import { chosen, firstChoice, type TrackFile } from "@/engine/track";
 import { wordsFor } from "@/engine/words";
@@ -25,7 +24,7 @@ import { RoutePanel } from "./panels/RoutePanel";
 import type { Desk } from "./panels/shared";
 import { TextPanel } from "./panels/TextPanel";
 import { takePhotos } from "./photos";
-import { limits, newProject, type Project, ratioOf, sampleProject, tooFar } from "./project";
+import { limits, newProject, type Project, ratioOf, sampleProject, shortName, tooFar } from "./project";
 import { Stage } from "./Stage";
 import { Lock, Timeline } from "./Timeline";
 import { useMade } from "./use-made";
@@ -40,13 +39,15 @@ const isPhoto = (file: File) => file.type.startsWith("image/") || /\.(jpe?g|png|
 const plainName = (name: string) => name.replace(/(\.(gpx|tcx|fit|kml|geojson|json|xml))?(\.(gz|zip|kmz))?$/i, "") || name;
 /** On a phone a film as wide as a screen would be a strip two fingers high. */
 const firstProject = (): Project => ({ ...sampleProject(), shape: window.matchMedia("(max-width: 600px)").matches ? "4:5" : "16:9" });
+/** The same object when nothing in the patch is new. Then there is nothing to undo either. */
+const patched = <T extends object>(now: T, patch: Partial<T>): T => ((Object.keys(patch) as (keyof T)[]).some((key) => !Object.is(now[key], patch[key])) ? { ...now, ...patch } : now);
 /** Where the marker comes to rest after a route was opened: far enough that there is something to see. */
 const rest = 0.36;
 
 export function Editor() {
   const lang = useLocale();
   const still = useStill();
-  const glide = useGlide();
+  const { glide } = useGlide();
   const history = useHistory<Project>(firstProject);
   const { value: project, set } = history;
   const made = useMade(project, lang);
@@ -80,8 +81,8 @@ export function Editor() {
     draftVersion,
   );
 
-  const edit = useCallback<Desk["edit"]>((patch, label) => set((now) => ({ ...now, ...(typeof patch === "function" ? patch(now) : patch) }), label), [set]);
-  const paint = useCallback<Desk["paint"]>((patch, label) => set((now) => ({ ...now, look: { ...now.look, ...patch } satisfies Look }), label), [set]);
+  const edit = useCallback<Desk["edit"]>((patch, label) => set((now) => patched(now, typeof patch === "function" ? patch(now) : patch), label), [set]);
+  const paint = useCallback<Desk["paint"]>((patch, label) => set((now) => patched(now, { look: patched(now.look, patch) }), label), [set]);
 
   /** While the marker glides to its resting place. Whoever takes hold of anything ends that. */
   const gliding = useRef(false);
@@ -175,39 +176,45 @@ export function Editor() {
         const track = chosen(opened, firstChoice(opened));
         const apart = tooFar(latest.current.made.track, track);
         if (apart !== null) throw new ToolError("The second track is far away from the first. A race needs two tracks of the same place.");
-        edit({ rival: { track, name: track.name || plainName(file.name), sample: false } });
+        edit({ rival: { track, name: shortName(track.name || plainName(file.name)), sample: false } });
         setPanel("race");
         toast.success(t("{name} joins the race.", { name: file.name }), { id: "reading" });
       }),
     [readRoute, edit],
   );
   const addPhotos = useCallback(
-    async (files: File[]) => {
-      const { made: now, player: hand, project: then } = latest.current;
-      if (!now.route || !now.whole) {
-        toast.error(t("There is no route on the map that the photos could be placed on."));
+    async (files: File[]): Promise<void> => {
+      for (;;) {
+        const { made: now, player: hand, project: then } = latest.current;
+        if (!now.route || !now.whole) {
+          toast.error(t("There is no route on the map that the photos could be placed on."));
+          return;
+        }
+        const room = limits.pictures - then.pictures.length;
+        if (room <= 0) {
+          toast.error(t("{count} photos are as many as one video takes. Remove one first.", { count: limits.pictures }));
+          return;
+        }
+        setPanel("photos");
+        const wanted = files.length === 1 ? files[0].name : t("{count} photos", { count: files.length });
+        setReading({ name: wanted, share: 0 });
+        const here = metresOf(now.whole, pointAt(now.route, hand.tick.metres)) ?? 0;
+        const { pictures, failed, lost } = await takePhotos(files.slice(0, room), now.whole, now.flat, here);
+        setReading((shown) => (shown?.name === wanted ? null : shown));
+        // Another route was opened in the meantime. The photos look for their places on that one.
+        if (latest.current.made.track !== now.track) continue;
+        if (pictures.length) {
+          edit((project) => ({ pictures: [...project.pictures, ...pictures].slice(0, limits.pictures) }));
+          const [first] = pictures;
+          setPicked(first.id);
+          const metres = metresOf(now.route, first.point);
+          if (metres !== null) walk(metres, 0.9);
+        }
+        for (const { name, why } of failed) toast.error(explain(why, "This photo could not be opened."), { description: <span data-user-content="">{name}</span> });
+        if (files.length > room) toast.warning(t("{count} photos are as many as one video takes. The others were left out.", { count: limits.pictures }));
+        if (lost) toast(t("Nothing in the file says where it was taken."), { description: t("It stands where the marker was. Drag it along the profile to move it."), duration: 9000 });
         return;
       }
-      const room = limits.pictures - then.pictures.length;
-      if (room <= 0) {
-        toast.error(t("{count} photos are as many as one video takes. Remove one first.", { count: limits.pictures }));
-        return;
-      }
-      setPanel("photos");
-      setReading({ name: files.length === 1 ? files[0].name : t("{count} photos", { count: files.length }), share: 0 });
-      const here = metresOf(now.whole, pointAt(now.route, hand.tick.metres)) ?? 0;
-      const { pictures, failed, lost } = await takePhotos(files.slice(0, room), now.whole, now.flat, here);
-      setReading(null);
-      if (pictures.length) {
-        edit((project) => ({ pictures: [...project.pictures, ...pictures].slice(0, limits.pictures) }));
-        const [first] = pictures;
-        setPicked(first.id);
-        const metres = metresOf(now.route, first.point);
-        if (metres !== null) walk(metres, 0.9);
-      }
-      for (const { name, why } of failed) toast.error(explain(why, "This photo could not be opened."), { description: <span data-user-content="">{name}</span> });
-      if (files.length > room) toast.warning(t("{count} photos are as many as one video takes. The others were left out.", { count: limits.pictures }));
-      if (lost) toast(t("Nothing in the file says where it was taken."), { description: t("It stands where the marker was. Drag it along the profile to move it."), duration: 9000 });
     },
     [edit, walk],
   );
@@ -224,6 +231,7 @@ export function Editor() {
           await openRoute(routes[0]);
           if (routes[1]) await openRival(routes[1]);
         }
+        if (routes.length > (as === "rival" ? 1 : 2)) toast.warning(t("A video has room for two routes. The others were left out."));
       }
       if (!photos.length) return;
       // The new route has to be on the map before photos can be placed on it.
@@ -253,7 +261,8 @@ export function Editor() {
         gate.open();
         if (entry?.kind === "file") void takeFiles([entry.file]);
         if (entry?.kind !== "sample") return;
-        const next = sampleProject(latest.current.project);
+        const before = latest.current.project;
+        const next = sampleProject(before);
         const shown = { ...next, look: { ...next.look, tilt: entry.tilt, turn: entry.turn } };
         setBound(entry.point);
         if (!restored) {
@@ -261,7 +270,7 @@ export function Editor() {
           return;
         }
         set(shown);
-        toast(t("This is the sample. Your last work is still here."), { action: { label: t("Back to it"), onClick: () => history.undo() }, duration: 12_000 });
+        toast(t("This is the sample. Your last work is still here."), { action: { label: t("Back to it"), onClick: () => set(before) }, duration: 12_000 });
       });
   }, [draft.ready, gate, takeFiles, set, restored, history]);
 
@@ -273,11 +282,16 @@ export function Editor() {
   }, [set]);
   const removePhoto = useCallback(
     (id: string) => {
+      const { file, pictures } = latest.current.project;
+      const at = pictures.findIndex((one) => one.id === id);
+      if (at < 0) return;
       edit((now) => ({ pictures: now.pictures.filter((one) => one.id !== id) }));
       setPicked(null);
-      toast(t("The photo is gone."), { id: "photo", action: { label: t("Undo"), onClick: () => history.undo() } });
+      // Brings back this photo, also when something else was changed in the meantime.
+      const bring = () => edit((now) => (now.file !== file || now.pictures.some((one) => one.id === id) ? {} : { pictures: [...now.pictures.slice(0, at), pictures[at], ...now.pictures.slice(at)] }));
+      toast(t("The photo is gone."), { id: "photo", action: { label: t("Undo"), onClick: bring } });
     },
-    [edit, history],
+    [edit],
   );
   const settings = useRef<HTMLDivElement>(null);
   /** On a phone the settings lie further down, below the picture that stays. Whoever picks a tab is taken there. */
@@ -321,21 +335,21 @@ export function Editor() {
   const main = project.as === "poster" ? saving.savePoster : saving.saveFilm;
   const film = project.as === "film";
   const commands: Command[] = [
-    { id: "save", title: film ? t("Save video") : t("Save poster"), group: "File", keys: "mod+s", run: main, when: Boolean(scene) && saving.share === null },
-    { id: "frame", title: t("Save frame as PNG"), group: "File", keys: "mod+shift+s", run: saving.saveFrame, when: Boolean(scene) && film && saving.share === null },
+    { id: "save", title: film ? t("Save video") : t("Save poster"), group: "File", keys: "mod+s", run: main, when: Boolean(scene) && saving.work === null },
+    { id: "frame", title: t("Save frame as PNG"), group: "File", keys: "mod+shift+s", run: saving.saveFrame, when: Boolean(scene) && film && saving.work === null },
     { id: "gpx", title: t("Save route as GPX"), group: "File", run: saveRoute, when: Boolean(route) },
     { id: "open", title: t("Open GPS file"), group: "File", keys: "mod+o", run: intake.pick },
     { id: "photos", title: t("Add photos"), group: "File", run: () => photoField.current?.click(), when: Boolean(route) },
     { id: "undo", title: t("Undo"), group: "Edit", keys: "mod+z", run: history.undo, when: history.canUndo },
     { id: "redo", title: t("Redo"), group: "Edit", keys: ["mod+shift+z", "mod+y"], run: history.redo, when: history.canRedo },
     { id: "remove", title: t("Remove the photo"), group: "Edit", keys: ["delete", "backspace"], run: () => picked && removePhoto(picked), when: picked !== null, onlyKeys: true },
-    { id: "play", title: player.playing ? t("Pause") : t("Play"), group: "Film", keys: "space", run: play, when: film && Boolean(route) },
-    { id: "back", title: t("One step back"), group: "Film", keys: "arrowleft", run: () => step(-0.01), when: film && Boolean(route), onlyKeys: true },
-    { id: "on", title: t("One step on"), group: "Film", keys: "arrowright", run: () => step(0.01), when: film && Boolean(route), onlyKeys: true },
-    { id: "far-back", title: t("A long step back"), group: "Film", keys: "shift+arrowleft", run: () => step(-0.05), when: film && Boolean(route), onlyKeys: true },
-    { id: "far-on", title: t("A long step on"), group: "Film", keys: "shift+arrowright", run: () => step(0.05), when: film && Boolean(route), onlyKeys: true },
-    { id: "film", title: t("Make a film"), group: "Film", run: () => edit({ as: "film" }), when: !film },
-    { id: "poster", title: t("Make a poster"), group: "Film", run: () => edit({ as: "poster" }), when: film },
+    { id: "play", title: player.playing ? t("Pause") : t("Play"), group: "Video", keys: "space", run: play, when: film && Boolean(route) },
+    { id: "back", title: t("One step back"), group: "Video", keys: "arrowleft", run: () => step(-0.01), when: film && Boolean(route), onlyKeys: true },
+    { id: "on", title: t("One step on"), group: "Video", keys: "arrowright", run: () => step(0.01), when: film && Boolean(route), onlyKeys: true },
+    { id: "far-back", title: t("A long step back"), group: "Video", keys: "shift+arrowleft", run: () => step(-0.05), when: film && Boolean(route), onlyKeys: true },
+    { id: "far-on", title: t("A long step on"), group: "Video", keys: "shift+arrowright", run: () => step(0.05), when: film && Boolean(route), onlyKeys: true },
+    { id: "film", title: t("Make a video"), group: "Video", run: () => edit({ as: "film" }), when: !film },
+    { id: "poster", title: t("Make a poster"), group: "Video", run: () => edit({ as: "poster" }), when: film },
     { id: "flat", title: project.look.tilt < 0.1 ? t("Show the map in relief") : t("Show the map flat"), group: "Map", keys: "f", run: () => paint(project.look.tilt < 0.1 ? { tilt: 0.9 } : { tilt: 0, turn: 0 }) },
     { id: "escape", title: t("Deselect"), group: "Edit", keys: "escape", run: () => {
       setPicked(null);
@@ -389,8 +403,9 @@ export function Editor() {
           tick={player.tick}
           as={project.as}
           ratio={ratioOf(project)}
-          focus={focus}
-          label={film ? t("Picture of the film at {place}", { place: now ? words.join(words.distance(now.d)) : "0" }) : t("The poster")}
+          // A highlighted colour belongs to its legend, and never to the film.
+          focus={panel === "map" && saving.work === null ? focus : null}
+          label={film ? t("Picture of the video at {place}", { place: now ? words.join(words.distance(now.d)) : "0" }) : t("The poster")}
           onTurn={(tilt, side) => paint({ tilt, turn: side })}
           onWalk={(metres) => walk(metres)}
         >
@@ -422,7 +437,7 @@ export function Editor() {
           )}
           {reading && (
             <div className="stage-reading" role="status">
-              <LoaderCircle size={22} strokeWidth={2.2} aria-hidden="true" />
+              <LoaderCircle className="turning" size={22} strokeWidth={2.2} aria-hidden="true" />
               <span>Reading your file…</span>
               <strong data-user-content="">{reading.name}</strong>
               <span className="stage-line" style={{ "--at": `${reading.share * 100}%` } as React.CSSProperties} />
@@ -471,7 +486,7 @@ export function Editor() {
           {panel === "photos" && <PhotosPanel {...desk} picked={picked} busy={reading !== null} onAdd={() => photoField.current?.click()} onPick={pickPhoto} onRemove={removePhoto} />}
           {panel === "race" && <RacePanel {...desk} busy={reading !== null} onOpen={() => rivalField.current?.click()} onDog={() => edit({ rival: { track: sampleTrack("dog"), name: null, sample: true } })} />}
         </div>
-        <Export {...desk} output={output} onOutput={(patch) => setOutput((before) => ({ ...before, ...patch }))} share={saving.share} onSave={main} onFrame={saving.saveFrame} makeFrame={saving.makeFrame} onCancel={saving.cancel} />
+        <Export {...desk} output={output} onOutput={(patch) => setOutput((before) => ({ ...before, ...patch }))} work={saving.work} onSave={main} onFrame={saving.saveFrame} makeFrame={saving.makeFrame} onCancel={saving.cancel} />
       </div>
     </div>
   );

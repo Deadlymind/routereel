@@ -1,7 +1,7 @@
 // Draws what lies on the land: the way, its marks and names, and the marker.
 import { type Box, onScreen, type View } from "./camera";
 import { pin } from "./draw-photos";
-import { soft } from "./numbers";
+import { farOf, soft } from "./numbers";
 import { type Scene, type Sign, spotOn, stretches, type Trace } from "./scene";
 import { blend } from "./sheets";
 import { outline, polygon, still, type Surface } from "./surface";
@@ -56,7 +56,7 @@ export function drawRoute(surface: Surface, scene: Scene, view: View, metres: nu
 
 /** How far apart the kilometre marks are, so that there are about ten. */
 function markStep(length: number, units: "km" | "mi"): number {
-  const far = units === "km" ? 1000 : 1609.344;
+  const far = farOf(units);
   const count = length / far;
   return ([0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find((step) => count / step <= 14) ?? 1000) * far;
 }
@@ -64,7 +64,7 @@ function markStep(length: number, units: "km" | "mi"): number {
 export function drawMarks(surface: Surface, scene: Scene, view: View, unit: number): void {
   const { route, sheet, words } = scene;
   const step = markStep(route.length, words.units);
-  const far = words.units === "km" ? 1000 : 1609.344;
+  const far = farOf(words.units);
   for (let metres = step; metres < route.length - step * 0.2; metres += step) {
     const [x, y] = onScreen(view, spotOn(route, scene.land, metres));
     if (x < -40 || y < -40 || x > surface.width + 40 || y > surface.height + 40) continue;
@@ -110,12 +110,12 @@ export type Side = Stand | "on";
 /** How large names are: small prints are held in the hand, films are watched on phones. */
 type Lettering = { readonly unit: number; readonly letters: number };
 
-function nameBox(surface: Surface, { words, land }: Scene, sign: Sign, view: View, { unit, letters }: Lettering, side: Side) {
+function nameBox(surface: Surface, { words }: Scene, sign: Sign, view: View, { unit, letters }: Lettering, side: Side) {
   const [x, y] = onScreen(view, sign);
   const water = sign.kind === "water";
   const size = (water ? 25 : 23) * unit * letters;
   const weight = water ? 560 : 680;
-  const height = land && sign.kind === "summit" && sign.height !== null ? words.join(words.height(sign.height)) : "";
+  const height = sign.height === null ? "" : words.join(words.height(sign.height));
   const wide = Math.max(surface.measure(sign.name, size, weight), height ? surface.measure(height, size * 0.82, 560) : 0);
   const tall = height ? size * 1.95 : size;
   const { align, gap } = side === "on" ? stands.below : stands[side];

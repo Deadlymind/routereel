@@ -48,6 +48,17 @@ describe("GPX", () => {
     expect(file.stops).toEqual([{ lat: 47, lon: 8, name: "Hut", kind: "hut" }]);
   });
 
+  it("keeps the height of a named place, unless it is a nought", async () => {
+    const place = (name: string, ele: string) => `<wpt lat="47" lon="8">${ele}<name>${name}</name><sym>Summit</sym></wpt>`;
+    const { stops } = await open(gpx(`${place("High", "<ele>2501.9</ele>")}${place("Unknown", "<ele>0</ele>")}${place("Silent", "")}<rte><rtept lat="47" lon="8"/><rtept lat="47.1" lon="8"/></rte>`));
+    expect(stops.map(({ name, kind, ele }) => [name, kind, ele])).toEqual([
+      ["High", "summit", 2501.9],
+      ["Unknown", "summit", undefined],
+      ["Silent", "summit", undefined],
+    ]);
+    expect(readGeoJson('{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Top","natural":"peak"},"geometry":{"type":"Point","coordinates":[8,47,2100]}}]}').stops[0].ele).toBe(2100);
+  });
+
   it("refuses positions that do not exist, and files that hide something", async () => {
     await expect(open(gpx(`<trk><trkseg>${point(92, 0)}${point(90, 3)}</trkseg></trk>`))).rejects.toThrow("invalid coordinates");
     await expect(open(gpx(`<trk><trkseg><trkpt lat="abc" lon="3"/><trkpt lat="1" lon="3"/></trkseg></trk>`))).rejects.toThrow("invalid coordinates");
@@ -77,6 +88,17 @@ describe("other formats", () => {
     expect([...(track.ele ?? [])]).toEqual([500, 510]);
   });
 
+  it("joins the laps of a TCX file into one way, and begins anew after a rest", async () => {
+    const at = (lat: number, minutes: number, seconds: number) => `<Trackpoint><Time>2026-05-01T08:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}Z</Time><Position><LatitudeDegrees>${lat}</LatitudeDegrees><LongitudeDegrees>8</LongitudeDegrees></Position></Trackpoint>`;
+    const lap = (points: string) => `<Lap><Track>${points}</Track></Lap>`;
+    const file = await open(
+      `<TrainingCenterDatabase><Activities><Activity Sport="Running">${lap(at(47, 0, 0) + at(47.001, 0, 40))}${lap(at(47.0011, 0, 44) + at(47.002, 1, 20))}${lap(at(47.002, 9, 0) + at(47.003, 9, 40))}</Activity></Activities></TrainingCenterDatabase>`,
+      "laps.tcx",
+    );
+    expect(only(file).lat).toHaveLength(6);
+    expect(only(file).pieces).toEqual([0, 4]);
+  });
+
   it("reads KML lines, points and recordings with times", async () => {
     const line = await open(`<kml><Placemark><name>Loop</name><LineString><coordinates>8,47,500 8.01,47,510\n8.02,47,520</coordinates></LineString></Placemark><Placemark><name>Lake</name><Point><coordinates>8,47</coordinates></Point></Placemark></kml>`, "a.kml");
     expect(only(line).name).toBe("Loop");
@@ -101,13 +123,13 @@ describe("other formats", () => {
     const u16 = (value: number) => [value & 255, (value >> 8) & 255];
     const u32 = (value: number) => [...u16(value & 0xffff), ...u16((value >>> 16) & 0xffff)];
     /** Packs files the way every ZIP program does, or stores them as they are. */
-    const zip = async (files: Record<string, string>, squeeze = true): Promise<Blob> => {
+    const zip = async (files: Record<string, string | Uint8Array>, squeeze = true): Promise<Blob> => {
       const parts: number[] = [];
       const table: number[] = [];
       let count = 0;
       for (const [name, text] of Object.entries(files)) {
-        const plain = new TextEncoder().encode(text);
-        const packed = squeeze ? new Uint8Array(await new Response(new Blob([plain]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer()) : plain;
+        const plain = typeof text === "string" ? new TextEncoder().encode(text) : text;
+        const packed = squeeze ? new Uint8Array(await new Response(new Blob([Uint8Array.from(plain)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer()) : plain;
         const title = [...new TextEncoder().encode(name)];
         const facts = [...u16(20), ...u16(0), ...u16(squeeze ? 8 : 0), ...u32(0), ...u32(0), ...u32(packed.length), ...u32(plain.length), ...u16(title.length), ...u16(0)];
         table.push(...u32(0x02014b50), ...u16(20), ...facts, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(parts.length), ...title);
@@ -128,6 +150,15 @@ describe("other formats", () => {
       expect(tracks.map(({ name }) => name)).toEqual(["route_2026-05-01", "Round the lake"]);
     });
 
+    it("open recordings that are packed twice", async () => {
+      const packed = new Uint8Array(await new Response(new Blob([tour(3)]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+      const { tracks } = await readFile(await zip({ "activities/42.gpx.gz": packed, "activities/43.gpx": tour(4), "photos/1.jpg.gz": "x" }));
+      expect(tracks.map(({ name, lat }) => [name, lat[0]])).toEqual([
+        ["42", 3],
+        ["43", 4],
+      ]);
+    });
+
     it("say what is wrong with them", async () => {
       await expect(readFile(await zip({ "readme.txt": "Hello" }))).rejects.toThrow("No route was found");
       const whole = new Uint8Array(await (await zip({ "a.gpx": tour(1) })).arrayBuffer());
@@ -138,30 +169,54 @@ describe("other formats", () => {
     });
   });
 
-  it("reads FIT with a stopped clock and values that are missing", async () => {
-    const bytes: number[] = [];
+  describe("FIT", () => {
     const u16 = (value: number) => [value & 255, (value >> 8) & 255];
     const u32 = (value: number) => [...u16(value & 0xffff), ...u16((value >>> 16) & 0xffff)];
     const half = (degrees: number) => Math.round((degrees * 2 ** 31) / 180) >>> 0;
     // Definition 0: record with time, lat, lon, height, heart rate. Definition 1: event.
-    bytes.push(0x40, 0, 0, ...u16(20), 5, 253, 4, 0x86, 0, 4, 0x85, 1, 4, 0x85, 2, 2, 0x84, 3, 1, 0x02);
-    bytes.push(0x41, 0, 0, ...u16(21), 3, 253, 4, 0x86, 0, 1, 0x00, 1, 1, 0x00);
-    const record = (time: number, lat: number, lon: number, height: number, heart: number) => bytes.push(0, ...u32(time), ...u32(half(lat)), ...u32(half(lon)), ...u16(height), heart);
-    record(1000, 47, 8, (500 + 500) * 5, 120);
-    record(1010, 47.001, 8, 0xffff, 121);
-    bytes.push(0, ...u32(1012), ...u32(0x7fffffff), ...u32(0x7fffffff), ...u16(0xffff), 0xff);
-    bytes.push(1, ...u32(1015), 0, 1);
-    record(2000, 47.0011, 8, (520 + 500) * 5, 122);
-    record(2010, 47.0021, 8, (530 + 500) * 5, 0xff);
-    const head = [14, 0x10, 0, 0, ...u32(bytes.length), 0x2e, 0x46, 0x49, 0x54, 0, 0];
-    const track = only(await readFile(new Blob([Uint8Array.from([...head, ...bytes, 0, 0])])));
-    expect(track.lat).toHaveLength(4);
-    expect(track.pieces).toEqual([0, 2]);
-    expect(track.lat[0]).toBeCloseTo(47, 5);
-    expect(track.ele?.[0]).toBeCloseTo(500, 3);
-    expect(Number.isNaN(track.ele?.[1])).toBe(true);
-    expect((track.time?.[1] ?? 0) - (track.time?.[0] ?? 0)).toBe(10);
-    expect(new Date((track.time?.[0] ?? 0) * 1000).toISOString()).toBe("1989-12-31T00:16:40.000Z");
+    const definitions = [0x40, 0, 0, ...u16(20), 5, 253, 4, 0x86, 0, 4, 0x85, 1, 4, 0x85, 2, 2, 0x84, 3, 1, 0x02, 0x41, 0, 0, ...u16(21), 3, 253, 4, 0x86, 0, 1, 0x00, 1, 1, 0x00];
+    const record = (time: number, lat: number, lon: number, height: number, heart: number) => [0, ...u32(time), ...u32(half(lat)), ...u32(half(lon)), ...u16(height), heart];
+    const file = (records: readonly number[], long = definitions.length + records.length) => [14, 0x10, 0, 0, ...u32(long), 0x2e, 0x46, 0x49, 0x54, 0, 0, ...definitions, ...records];
+    const read = async (bytes: readonly number[]) => only(await readFile(new Blob([Uint8Array.from(bytes)])));
+
+    it("is read with a stopped clock and values that are missing", async () => {
+      const records = [
+        ...record(1000, 47, 8, (500 + 500) * 5, 120),
+        ...record(1010, 47.001, 8, 0xffff, 121),
+        ...[0, ...u32(1012), ...u32(0x7fffffff), ...u32(0x7fffffff), ...u16(0xffff), 0xff],
+        ...[1, ...u32(1015), 0, 1],
+        ...record(2000, 47.0011, 8, (520 + 500) * 5, 122),
+        ...record(2010, 47.0021, 8, (530 + 500) * 5, 0xff),
+      ];
+      const track = await read([...file(records), 0, 0]);
+      expect(track.lat).toHaveLength(4);
+      expect(track.pieces).toEqual([0, 2]);
+      expect(track.lat[0]).toBeCloseTo(47, 5);
+      expect(track.ele?.[0]).toBeCloseTo(500, 3);
+      expect(Number.isNaN(track.ele?.[1])).toBe(true);
+      expect((track.time?.[1] ?? 0) - (track.time?.[0] ?? 0)).toBe(10);
+      expect(new Date((track.time?.[0] ?? 0) * 1000).toISOString()).toBe("1989-12-31T00:16:40.000Z");
+    });
+
+    it("is read up to where it breaks off", async () => {
+      const records = [0, 1, 2].flatMap((step) => record(1000 + step * 10, 47 + step / 1000, 8, 5000, 120));
+      const whole = file(records);
+      // Cut at every byte of the last point: it is left out, and nothing else is.
+      for (let missing = 1; missing <= 16; missing += 1) {
+        const { lat } = await read(whole.slice(0, whole.length - missing));
+        expect(lat).toHaveLength(2);
+        expect(lat[1]).toBeCloseTo(47.001, 5);
+      }
+      // The battery was empty before the device could write how long the file is.
+      expect((await read(file(records, 0))).lat).toHaveLength(3);
+    });
+  });
+
+  it("does not take a lost heart strap for a pulse", async () => {
+    const at = (step: number, heart: number) => point(47, 8 + step / 100, `<extensions><hr>${heart}</hr></extensions>`);
+    const { heart } = only(await open(gpx(`<trk><trkseg>${at(0, 120)}${at(1, 0)}${at(2, 124)}</trkseg></trk>`)));
+    expect([...(heart ?? [])].map((beats) => (Number.isNaN(beats) ? null : beats))).toEqual([120, null, 124]);
+    expect(only(await open(gpx(`<trk><trkseg>${at(0, 0)}${at(1, 0)}</trkseg></trk>`))).heart).toBeNull();
   });
 
   it("does not read files that are too large", async () => {

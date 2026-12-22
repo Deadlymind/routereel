@@ -1,3 +1,8 @@
+export const metresPerFoot = 0.3048;
+const metresPerMile = 1609.344;
+/** Metres in one kilometre or one mile. */
+export const farOf = (units: "km" | "mi"): number => (units === "km" ? 1000 : metresPerMile);
+
 /** Keeps a number between two others. */
 export const clamp = (value: number, low = 0, high = 1): number => Math.max(low, Math.min(high, value));
 export const mix = (from: number, to: number, share: number): number => from + (to - from) * share;

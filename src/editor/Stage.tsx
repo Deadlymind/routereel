@@ -41,7 +41,7 @@ export function Stage({ scene, tick, as, ratio, focus, label, onTurn, onWalk, ch
   const height = Math.max(1, Math.floor(width / ratio));
   const fixed = useMemo(() => ({ width: Math.round(width * room.dpr), height: Math.round(height * room.dpr) }), [width, height, room.dpr]);
   const posed = useMemo(() => (scene && pose ? turned(scene, pose.tilt, pose.turn) : scene), [scene, pose]);
-  const { screen } = useScreen(canvas, () => posed && { scene: posed, tick, as, moving: pose !== null, focus }, { fixed, active: room.width > 0 });
+  const screen = useScreen(canvas, () => posed && { scene: posed, tick, as, moving: pose !== null, focus }, { fixed, active: room.width > 0 });
 
   /** The metre of the route under a point of the picture, if there is one. */
   const under = (clientX: number, clientY: number): number | null => {

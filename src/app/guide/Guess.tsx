@@ -32,7 +32,7 @@ export function Guess() {
   useEffect(() => {
     if (!near || !route.z) return;
     let active = true;
-    askLand({ kind: "route", known: [{ x: route.x, y: route.y, z: route.z, count: route.count }], seed, water: null })
+    askLand({ kind: "route", known: [{ x: route.x, y: route.y, z: route.z, count: route.count }], seed, water: null, units: "km" })
       .then((next) => {
         if (active) setLand(next);
       })

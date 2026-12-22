@@ -366,13 +366,14 @@ export function prepare(track: Track, projection: Projection, { reverse = false,
   };
 }
 
-/** The last point at or before a value in a rising series. */
+/** The last point at or before a value, in a series that rises or falls from one end to the other. */
 export function find(values: ArrayLike<number>, wanted: number, count = values.length): number {
+  const falling = values[count - 1] < values[0];
   let low = 0;
   let high = count - 1;
   while (low < high) {
     const middle = (low + high + 1) >> 1;
-    if (values[middle] <= wanted) low = middle;
+    if (falling ? values[middle] >= wanted : values[middle] <= wanted) low = middle;
     else high = middle - 1;
   }
   return low;
@@ -412,13 +413,15 @@ export function momentAt(route: Route, metres: number): Moment {
   const wanted = clamp(metres, 0, route.length);
   const index = Math.min(route.count - 2, find(route.d, wanted, route.count));
   const run = route.d[index + 1] - route.d[index];
-  return between(route, index, run > 0 ? (wanted - route.d[index]) / run : 0);
+  // Somebody who stood still at the finish has arrived when the recording ends.
+  return between(route, index, run > 0 ? (wanted - route.d[index]) / run : wanted >= route.length ? 1 : 0);
 }
 
 /** How far someone was after this many seconds. */
 export function metresAfter(route: Route, seconds: number): number {
   if (!route.t || !route.duration) return 0;
-  const wanted = clamp(seconds, 0, route.duration);
+  if (seconds >= route.duration) return route.length;
+  const wanted = Math.max(0, seconds);
   const index = Math.min(route.count - 2, find(route.t, wanted, route.count));
   const run = route.t[index + 1] - route.t[index];
   return route.d[index] + (run > 0 ? ((wanted - route.t[index]) / run) * (route.d[index + 1] - route.d[index]) : 0);
@@ -427,13 +430,11 @@ export function metresAfter(route: Route, seconds: number): number {
 /** How far along the way a point of the file is. Null when it lies in a part that is kept back. */
 export function metresOf(route: Route, point: number): number | null {
   const { origin, d, count } = route;
-  const falling = origin[count - 1] < origin[0];
-  const series = falling ? Float64Array.from(origin, (value) => -value) : origin;
-  const wanted = falling ? -point : point;
-  if (wanted < series[0] - 1e-6 || wanted > series[count - 1] + 1e-6) return null;
-  const at = Math.min(count - 2, find(series, wanted, count));
-  const run = series[at + 1] - series[at];
-  const share = run > 0 ? (wanted - series[at]) / run : 0;
+  const [one, other] = [origin[0], origin[count - 1]];
+  if (point < Math.min(one, other) - 1e-6 || point > Math.max(one, other) + 1e-6) return null;
+  const at = Math.min(count - 2, find(origin, point, count));
+  const run = Math.abs(origin[at + 1] - origin[at]);
+  const share = run > 0 ? clamp(Math.abs(point - origin[at]) / run) : 0;
   // Between two pieces there is nothing, unless it is one of their ends.
   if (route.starts.includes(at + 1) && share > 1e-6 && share < 1 - 1e-6) return run > 1.001 || run % 1 !== 0 ? null : d[at];
   return mix(d[at], d[at + 1], share);
@@ -478,8 +479,10 @@ function worthDrawing(x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<n
   keep[0] = 1;
   keep[to - from - 1] = 1;
   const work: Span[] = [[from, to - 1]];
+  const enough = tolerance * tolerance;
   for (let span = work.pop(); span; span = work.pop()) {
     const [first, last] = span;
+    // Squares are compared, because this runs over every point many times.
     let far = 0;
     let at = -1;
     const dx = x[last] - x[first];
@@ -490,14 +493,19 @@ function worthDrawing(x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<n
       const px = x[index] - x[first];
       const py = y[index] - y[first];
       const pz = z ? z[index] - z[first] : 0;
-      const share = square > 0 ? clamp((px * dx + py * dy + pz * dz) / square) : 0;
-      const gap = Math.hypot(px - dx * share, py - dy * share, pz - dz * share);
+      let share = square > 0 ? (px * dx + py * dy + pz * dz) / square : 0;
+      if (share < 0) share = 0;
+      else if (share > 1) share = 1;
+      const ex = px - dx * share;
+      const ey = py - dy * share;
+      const ez = pz - dz * share;
+      const gap = ex * ex + ey * ey + ez * ez;
       if (gap > far) {
         far = gap;
         at = index;
       }
     }
-    if (at < 0 || far <= tolerance) continue;
+    if (at < 0 || far <= enough) continue;
     keep[at - from] = 1;
     work.push([first, at], [at, last]);
   }
@@ -539,9 +547,30 @@ function thinOut(route: Route, most = 3600): Thin {
     const starts: number[] = [];
     route.starts.forEach((start, piece) => {
       starts.push(points.length);
-      points.push(...worthDrawing(route.x, route.y, route.z, start, route.starts[piece + 1] ?? route.count, tolerance));
+      for (const point of worthDrawing(route.x, route.y, route.z, start, route.starts[piece + 1] ?? route.count, tolerance)) points.push(point);
     });
     if (points.length <= most) return { points: Int32Array.from(points), starts };
-    tolerance *= 1.7;
+    // A device that lay on a table draws a ball of wool. Small steps would take seconds.
+    tolerance *= points.length > most * 6 ? 5 : 1.7;
   }
+}
+
+/** The places nearest to the way, in the order they came in. Where hundreds of them are named, nobody can read any. */
+export function nearby<T extends { readonly x: number; readonly y: number }>(route: Route, places: readonly T[], most = 60): readonly T[] {
+  if (places.length <= most) return places;
+  const { points, starts } = traceOf(route);
+  const pens = new Set(starts);
+  const away = places.map(({ x, y }) => {
+    let least = Number.POSITIVE_INFINITY;
+    for (let at = 1; at < points.length; at += 1) {
+      if (pens.has(at)) continue;
+      const [ax, ay] = [route.x[points[at - 1]], route.y[points[at - 1]]];
+      const [dx, dy] = [route.x[points[at]] - ax, route.y[points[at]] - ay];
+      const share = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1));
+      least = Math.min(least, (x - ax - dx * share) ** 2 + (y - ay - dy * share) ** 2);
+    }
+    return least;
+  });
+  const limit = [...away].sort((a, b) => a - b)[most - 1];
+  return places.filter((_, index) => away[index] <= limit).slice(0, most);
 }

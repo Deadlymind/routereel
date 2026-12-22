@@ -1,6 +1,6 @@
 // Colours the line by what happened on it: how steep, how fast, how high, how
 // hard the heart worked. Five steps, so that the eye can find them on the map again.
-import { roundStep } from "./numbers";
+import { farOf, metresPerFoot, roundStep } from "./numbers";
 import type { Route } from "./route";
 
 export const measures = ["slope", "speed", "height", "heart"] as const;
@@ -31,15 +31,13 @@ export const inksOf = (measure: Measure, dark: boolean): readonly string[] => in
 
 export type Units = "km" | "mi";
 export type Tempo = "pace" | "speed";
-const mile = 1609.344;
-const foot = 0.3048;
 
 /** Between what one measure is written in and what the route stores. */
 export function converter(measure: Measure, units: Units, tempo: Tempo): { show: (value: number) => number; store: (shown: number) => number } {
   if (measure === "slope") return { show: (value) => value * 100, store: (shown) => shown / 100 };
   if (measure === "heart") return { show: (value) => value, store: (shown) => shown };
-  if (measure === "height") return units === "km" ? { show: (value) => value, store: (shown) => shown } : { show: (value) => value / foot, store: (shown) => shown * foot };
-  const far = units === "km" ? 1000 : mile;
+  if (measure === "height") return units === "km" ? { show: (value) => value, store: (shown) => shown } : { show: (value) => value / metresPerFoot, store: (shown) => shown * metresPerFoot };
+  const far = farOf(units);
   // Minutes for a kilometre or mile, or how many of them in an hour.
   return tempo === "pace" ? { show: (value) => far / Math.max(0.05, value) / 60, store: (shown) => far / (shown * 60) } : { show: (value) => (value * 3600) / far, store: (shown) => (shown * far) / 3600 };
 }

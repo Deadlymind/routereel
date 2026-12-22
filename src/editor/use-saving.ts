@@ -11,20 +11,33 @@ import { type Project, ratioOf } from "./project";
 import type { Player } from "./use-player";
 import type { Made } from "./use-made";
 
+/** The file that is being made, and how much of it is done, from 0 to 1. */
+export type Work = { readonly what: "film" | "poster" | "frame"; readonly share: number };
+
 const wait = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
+/** Passes on whole percents, and each of them once. */
+const percents = (report: (share: number) => void) => {
+  let before = 0;
+  return (done: number) => {
+    const share = Math.floor(done * 100) / 100;
+    if (share === before) return;
+    before = share;
+    report(share);
+  };
+};
 
 export function useSaving(project: Project, made: Made, output: Output, player: Player) {
   const latest = useRef({ project, made, output, player });
   useEffect(() => {
     latest.current = { project, made, output, player };
   });
-  const [share, setShare] = useState<number | null>(null);
+  const [work, setWork] = useState<Work | null>(null);
   const control = useRef<AbortController | null>(null);
   const cancel = useCallback(() => control.current?.abort(), []);
   useEffect(() => cancel, [cancel]);
 
   // Closing the tab now would lose the file that is being made.
-  const busy = share !== null;
+  const busy = work !== null;
   useEffect(() => {
     if (!busy) return;
     const ask = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -42,30 +55,29 @@ export function useSaving(project: Project, made: Made, output: Output, player: 
   }, []);
 
   /** Runs one job at a time and explains what went wrong. */
-  const run = useCallback(async (job: (signal: AbortSignal) => Promise<void>, sorry: string) => {
+  const run = useCallback(async (what: Work["what"], job: (signal: AbortSignal) => Promise<void>, sorry: string) => {
     if (control.current) return;
     const mine = new AbortController();
     control.current = mine;
-    setShare(0);
+    setWork({ what, share: 0 });
     try {
       await job(mine.signal);
     } catch (problem) {
       if (!mine.signal.aborted) toast.error(explain(problem, sorry));
     } finally {
       control.current = null;
-      setShare(null);
+      setWork(null);
     }
   }, []);
 
   const saveFilm = useCallback(
     () =>
-      run(async (signal) => {
+      run("film", async (signal) => {
         latest.current.player.pause();
         const { made: now, project: then, output: wanted, player: hand } = await settled(signal);
         if (!now.scene || !now.clock) return;
         const back = hand.seconds;
         const { total } = now.clock;
-        let before = -1;
         try {
           const blob = await makeFilm({
             scene: now.scene,
@@ -74,14 +86,11 @@ export function useSaving(project: Project, made: Made, output: Output, player: 
             fps: wanted.fps,
             container: wanted.container,
             signal,
-            onProgress: (done) => {
-              const whole = Math.floor(done * 100) / 100;
-              if (whole === before) return;
-              before = whole;
-              setShare(whole);
+            onProgress: percents((share) => {
+              setWork({ what: "film", share });
               // The stage shows the picture that is being written.
-              latest.current.player.jump(whole * total);
-            },
+              latest.current.player.jump(share * total);
+            }),
           });
           save(blob, fileName(now.title, blob.type.includes("webm") ? "webm" : "mp4", "route"));
         } finally {
@@ -93,11 +102,15 @@ export function useSaving(project: Project, made: Made, output: Output, player: 
 
   const savePoster = useCallback(
     () =>
-      run(async (signal) => {
+      run("poster", async (signal) => {
         const { made: now, project: then, output: wanted } = await settled(signal);
         if (!now.scene) return;
         const [wide, tall] = then.paper === "portrait" ? papers[wanted.paper] : [papers[wanted.paper][1], papers[wanted.paper][0]];
-        const blob = wanted.kind === "svg" ? await posterSvg(now.scene, Math.round((1000 * wide) / Math.min(wide, tall)), Math.round((1000 * tall) / Math.min(wide, tall))) : await stillPng({ scene: now.scene, width: wide, height: tall, as: "poster" });
+        const least = Math.min(wide, tall);
+        const blob =
+          wanted.kind === "svg"
+            ? await posterSvg(now.scene, Math.round((1000 * wide) / least), Math.round((1000 * tall) / least))
+            : await stillPng({ scene: now.scene, width: wide, height: tall, as: "poster" }, { signal, onProgress: percents((share) => setWork({ what: "poster", share })) });
         signal.throwIfAborted();
         save(blob, fileName(now.title, wanted.kind, "route"));
       }, "The picture could not be made. Choose a smaller size."),
@@ -117,11 +130,11 @@ export function useSaving(project: Project, made: Made, output: Output, player: 
 
   const saveFrame = useCallback(
     () =>
-      run(async () => {
+      run("frame", async () => {
         const [file] = await makeFrame();
         if (file) save(file, file.name);
       }, "The picture could not be made. Choose a smaller size."),
     [run, makeFrame],
   );
-  return { share, cancel, saveFilm, savePoster, saveFrame, makeFrame };
+  return { work, cancel, saveFilm, savePoster, saveFrame, makeFrame };
 }

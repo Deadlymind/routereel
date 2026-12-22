@@ -1,6 +1,7 @@
 "use client";
 import { Dices } from "lucide-react";
 import { inksOf, type Measure, measures, valuesOf } from "@/engine/colour";
+import { metresPerFoot } from "@/engine/numbers";
 import { type SheetName, sheetNames } from "@/engine/sheets";
 import { t } from "@/i18n";
 import { ColourBar, factsOf } from "@/map/ColourBar";
@@ -34,12 +35,13 @@ function Strip({ colours }: { colours: readonly string[] }) {
 
 export function MapPanel({ project, made, edit, paint, focus, onFocus }: Props) {
   const { look, tempo, sample, water } = project;
-  const { route, words, land, scene } = made;
+  const { route, known, words, land, scene } = made;
   const high = land ? Math.floor(land.high) : 0;
   const low = land ? Math.ceil(land.low) : 0;
   const imperial = words.units === "mi";
-  const scale = imperial ? 1 / 0.3048 : 1;
+  const scale = imperial ? 1 / metresPerFoot : 1;
   const ways: (Measure | "plain")[] = ["plain", ...measures];
+  const noHeights = known && !known.z ? t("This file has no heights.") : undefined;
   return (
     <>
       <section className="part">
@@ -74,7 +76,7 @@ export function MapPanel({ project, made, edit, paint, focus, onFocus }: Props) 
         <h2 id="line-colours">Line</h2>
         <div className="ways" role="radiogroup" aria-labelledby="line-colours">
           {ways.map((way) => {
-            const missing = way !== "plain" && (!route || !valuesOf(route, way));
+            const missing = way !== "plain" && known !== null && !valuesOf(known, way);
             return (
               <label key={way} title={missing ? lacks[way]() : undefined}>
                 <input
@@ -117,7 +119,7 @@ export function MapPanel({ project, made, edit, paint, focus, onFocus }: Props) 
       </section>
       <section className="part">
         <h2>On the map</h2>
-        <Check checked={look.lines} disabled={!land} hint={land ? undefined : t("This file has no heights.")} onChange={(lines) => paint({ lines })}>
+        <Check checked={look.lines && !noHeights} disabled={Boolean(noHeights)} hint={noHeights} onChange={(lines) => paint({ lines })}>
           Contour lines
         </Check>
         <Check checked={look.places} onChange={(places) => paint({ places })} hint={project.file.stops.length ? undefined : t("This file names no places.")} disabled={!project.file.stops.length}>
@@ -126,7 +128,7 @@ export function MapPanel({ project, made, edit, paint, focus, onFocus }: Props) 
         <Check checked={look.marks} onChange={(marks) => paint({ marks })}>
           {imperial ? "Mile marks" : "Kilometre marks"}
         </Check>
-        <Check checked={look.profile && Boolean(route?.z)} disabled={!route?.z} hint={route?.z ? undefined : t("This file has no heights.")} onChange={(profile) => paint({ profile })}>
+        <Check checked={look.profile && !noHeights} disabled={Boolean(noHeights)} hint={noHeights} onChange={(profile) => paint({ profile })}>
           Elevation profile
         </Check>
       </section>

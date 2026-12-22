@@ -2,8 +2,7 @@
 // video is missing here too, so the file can be passed on.
 import type { Projection } from "./geo";
 import type { Route } from "./route";
-
-const clean = (text: string) => text.replace(/[&<>"]/g, (sign) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[sign] ?? sign);
+import { asXml } from "./xml";
 
 export function writeGpx(route: Route, { globe }: Projection, name: string): string {
   const pens = new Set(route.starts);
@@ -18,7 +17,7 @@ export function writeGpx(route: Route, { globe }: Projection, name: string): str
   }
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="RouteReel" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
-<trk><name>${clean(name)}</name>${body}</trkseg></trk>
+<trk><name>${asXml(name)}</name>${body}</trkseg></trk>
 </gpx>
 `;
 }

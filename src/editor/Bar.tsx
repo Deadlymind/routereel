@@ -53,7 +53,7 @@ export function Bar({ project, edit, onOpen, undo, redo, canUndo, canRedo, kept 
           quiet
           value={as}
           options={[
-            { value: "film", text: t("Film") },
+            { value: "film", text: t("Video") },
             { value: "poster", text: t("Poster") },
           ]}
           onChange={(next) => edit({ as: next })}

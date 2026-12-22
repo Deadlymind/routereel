@@ -3,6 +3,7 @@ import { Dices, FileDown, FolderOpen } from "lucide-react";
 import { useMemo } from "react";
 import type { Rhythm } from "@/engine/clock";
 import type { Tempo, Units } from "@/engine/colour";
+import { metresPerFoot } from "@/engine/numbers";
 import { type Choice as Option, choices } from "@/engine/track";
 import { plural, t } from "@/i18n";
 import { sampleName } from "@/map/sample-scene";
@@ -11,11 +12,10 @@ import { limits, switched } from "../project";
 import type { Desk } from "./shared";
 
 type Props = Desk & { onOpen: () => void; onSample: () => void; onReverse: (reverse: boolean) => void; onSaveRoute: () => void };
-const foot = 0.3048;
 
 export function RoutePanel({ project, made, edit, onOpen, onSample, onReverse, onSaveRoute }: Props) {
   const { file, sample, hide, radius, reverse, units, tempo, rhythm } = project;
-  const { words, route, track, cutting } = made;
+  const { words, route, known, track, cutting } = made;
   const all = useMemo(() => choices(file), [file]);
   const describe = ({ track: index, piece, points }: Option): string => {
     const name = (sample ? sampleName(file.tracks[index].name) : file.tracks[index].name) || t("Track {number}", { number: index + 1 });
@@ -62,13 +62,13 @@ export function RoutePanel({ project, made, edit, onOpen, onSample, onReverse, o
         </Check>
         <Trail
           label={t("Hidden within")}
-          value={imperial ? radius / foot : radius}
+          value={imperial ? radius / metresPerFoot : radius}
           min={imperial ? 150 : limits.radius[0]}
           max={imperial ? 6500 : limits.radius[1]}
           step={imperial ? 50 : 10}
           unit={words.short(radius).unit}
           disabled={!hide}
-          onChange={(value) => edit({ radius: imperial ? value * foot : value }, "radius")}
+          onChange={(value) => edit({ radius: imperial ? value * metresPerFoot : value }, "radius")}
         />
         {hide ? (
           <>
@@ -121,17 +121,17 @@ export function RoutePanel({ project, made, edit, onOpen, onSample, onReverse, o
           Reverse direction
         </Check>
         <Choice<Units> label={t("Units")} value={units} options={[{ value: "km", text: t("km / m") }, { value: "mi", text: t("mi / ft") }]} onChange={(next) => edit({ units: next })} />
-        <Choice<Tempo> label={t("How fast, written as")} value={tempo} options={[{ value: "pace", text: t("Pace"), disabled: !route?.duration }, { value: "speed", text: t("Speed"), disabled: !route?.duration }]} onChange={(next) => edit({ tempo: next })} />
+        <Choice<Tempo> label={t("How fast, written as")} value={tempo} options={[{ value: "pace", text: t("Pace"), disabled: !known?.duration }, { value: "speed", text: t("Speed"), disabled: !known?.duration }]} onChange={(next) => edit({ tempo: next })} />
         <Choice<Rhythm>
           label={t("The marker walks")}
-          value={route?.duration ? rhythm : "even"}
+          value={known?.duration ? rhythm : "even"}
           options={[
             { value: "even", text: t("evenly") },
-            { value: "real", text: t("as recorded"), disabled: !route?.duration },
+            { value: "real", text: t("as recorded"), disabled: !known?.duration },
           ]}
           onChange={(next) => edit({ rhythm: next })}
         />
-        {route && !route.duration && <p className="hint">This file has no times, so there is no pace to show.</p>}
+        {known && !known.duration && <p className="hint">This file has no times, so there is no pace to show.</p>}
       </section>
       <section className="part">
         <h2>Pass the route on</h2>

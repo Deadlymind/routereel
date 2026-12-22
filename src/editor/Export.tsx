@@ -1,5 +1,5 @@
 "use client";
-import { ChevronDown, ChevronUp, Download, ImageDown, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, ImageDown, LoaderCircle, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Container, containersFor, recordable } from "@/engine/film/encode";
 import { plural, t } from "@/i18n";
@@ -9,12 +9,13 @@ import { heights, pixelsFor, type Size } from "./film-size";
 import { type Output, papers } from "./output";
 import type { Desk } from "./panels/shared";
 import { limits, ratioOf } from "./project";
+import type { Work } from "./use-saving";
 
 type Props = Desk & {
   output: Output;
   onOutput: (patch: Partial<Output>) => void;
-  /** From 0 to 1 while a file is being made. */
-  share: number | null;
+  /** The file that is being made, if there is one. */
+  work: Work | null;
   onSave: () => void;
   onFrame: () => void;
   /** Makes the picture on the stage for another app. */
@@ -38,7 +39,7 @@ function useContainers(width: number, height: number, fps: number): readonly Con
 }
 
 /** Length, size, format, and the one button all this is about. Always at the same place. */
-export function Export({ project, made, edit, output, onOutput, share, onSave, onFrame, makeFrame, onCancel }: Props) {
+export function Export({ project, made, edit, output, onOutput, work, onSave, onFrame, makeFrame, onCancel }: Props) {
   const { as, seconds } = project;
   const { clock, placed, words, scene } = made;
   const [open, setOpen] = useState(false);
@@ -53,7 +54,9 @@ export function Export({ project, made, edit, output, onOutput, share, onSave, o
   const [wide, tall] = project.paper === "portrait" ? papers[output.paper] : [papers[output.paper][1], papers[output.paper][0]];
   const total = clock ? words.time(clock.total) : "–";
   const summary = film ? [total, output.size, slow ? "" : container.toUpperCase()].filter(Boolean) : [output.kind === "png" ? output.paper : "", output.kind.toUpperCase()].filter(Boolean);
-  const busy = share !== null;
+  const busy = work !== null;
+  // A single picture is there in a moment. Only its own button shows that it is on its way.
+  const long = work?.what === "frame" ? null : work;
 
   return (
     <section className={open ? "export open" : "export"} aria-label={t("Export")}>
@@ -118,7 +121,7 @@ export function Export({ project, made, edit, output, onOutput, share, onSave, o
             {never ? (
               <p className="hint alarm">This browser cannot write videos. The poster and single pictures work.</p>
             ) : slow ? (
-              <p className="hint">This browser records the film while it plays, so it takes as long as the film. Keep the tab visible.</p>
+              <p className="hint">This browser records the video while it plays, so it takes as long as the video. Keep the tab visible.</p>
             ) : null}
           </>
         ) : (
@@ -133,11 +136,11 @@ export function Export({ project, made, edit, output, onOutput, share, onSave, o
         )}
       </div>
       <div className="export-go">
-        {busy ? (
+        {long ? (
           <div className="progress">
-            <div className="progress-line" role="progressbar" aria-label={film ? t("Saving the video") : t("Saving the poster")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} style={{ "--at": `${share * 100}%` } as React.CSSProperties} />
+            <div className="progress-line" role="progressbar" aria-label={long.what === "film" ? t("Saving the video") : t("Saving the poster")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(long.share * 100)} style={{ "--at": `${long.share * 100}%` } as React.CSSProperties} />
             <span className="figure" data-user-content="">
-              {words.percent(share)}
+              {words.percent(long.share)}
             </span>
             <button type="button" className="plain" onClick={onCancel}>
               <X size={18} strokeWidth={2.2} aria-hidden="true" />
@@ -145,7 +148,7 @@ export function Export({ project, made, edit, output, onOutput, share, onSave, o
             </button>
           </div>
         ) : (
-          <button type="button" className="board" disabled={!scene || (film && never)} onClick={onSave}>
+          <button type="button" className="board" disabled={!scene || busy || (film && never)} onClick={onSave}>
             <Download size={20} strokeWidth={2.2} aria-hidden="true" />
             {film ? "Save video" : "Save poster"}
           </button>
@@ -157,7 +160,7 @@ export function Export({ project, made, edit, output, onOutput, share, onSave, o
       <div className="export-more">
         {film && (
           <button type="button" className="plain bare" disabled={!scene || busy} onClick={onFrame}>
-            <ImageDown size={18} strokeWidth={2} aria-hidden="true" />
+            {work?.what === "frame" ? <LoaderCircle className="turning" size={18} strokeWidth={2} aria-hidden="true" /> : <ImageDown size={18} strokeWidth={2} aria-hidden="true" />}
             Save frame as PNG
           </button>
         )}

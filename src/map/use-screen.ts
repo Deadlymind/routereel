@@ -82,5 +82,5 @@ export function useScreen(canvas: RefObject<HTMLCanvasElement | null>, make: (ro
     const showing = make(room);
     if (showing) screen.current?.show(showing);
   });
-  return { screen, ready: room !== null };
+  return screen;
 }

@@ -71,6 +71,15 @@ describe("where a photo belongs", () => {
     expect(spot({ local: null, utc: 1000 + 1700, lat: 1, lon: 1 }, line, flat, 0)?.metres).toBeCloseTo(3400, -1);
   });
 
+  it("is found by its time on a way that is walked backwards", () => {
+    const { route: back } = prepare(sampleTrack(), map, { reverse: true }) as { route: Route };
+    for (const metres of [0, 4000, 9000, route.length]) {
+      const shot = { local: null, utc: moment(metres).utc, lat: null, lon: null };
+      expect(spot(shot, back, map.flat, 0)?.metres).toBeCloseTo(route.length - metres, -1);
+    }
+    expect(spot({ local: null, utc: moment(0).utc - 60, lat: null, lon: null }, back, map.flat, 0)?.metres).toBe(back.length);
+  });
+
   it("is found with a camera that knows its own time but no time zone", () => {
     const shots = [3000, 6000, 12_000].map((metres) => ({ local: moment(metres).utc - 2 * 3600, utc: null, lat: null, lon: null }));
     const zone = guessZone(shots, route, sampleMiddle.lon);

@@ -60,7 +60,13 @@ export type Project = {
   readonly rival: Rival | null;
 };
 
-export const limits = { radius: [50, 2000], seconds: [3, 60], hold: [0.5, 8], weight: [3, 16], zoom: [1.2, 6], title: 60, note: 60, pictures: 24 } as const;
+export const limits = { radius: [50, 2000], seconds: [3, 60], hold: [0.5, 8], weight: [3, 16], zoom: [1.2, 6], title: 60, note: 60, runner: 24, pictures: 24 } as const;
+
+/** The name of a track may be a whole sentence. In a race it is cut between two words to what the picture has room for. */
+export function shortName(name: string, most: number = limits.runner): string {
+  const signs = [...name.trim()];
+  return signs.length <= most ? signs.join("") : `${signs.slice(0, most - 1).join("").replace(/\s+\S*$/, "")}…`;
+}
 
 /** The same file always gets the same land. */
 const seedOf = ({ lat, lon }: Track): number => Math.floor(Math.abs(lat[0] * 7919 + lon[0] * 104_729 + lat.length)) % 9973;
@@ -113,11 +119,17 @@ export function tooFar(one: Track, other: Track): number | null {
   return apart > 100_000 ? apart : null;
 }
 
-/** Another track of the same file. What was tied to points of the first one goes. */
-export const switched = (project: Project, track: number, piece: number | null): Project => ({
-  ...project,
-  track,
-  piece,
-  pictures: track === project.track && piece === project.piece ? project.pictures : [],
-  seed: seedOf(chosen(project.file, { track, piece, points: 0 })),
-});
+/** Another track of the same file. What belonged to the first one goes: its photos, its lake, and a rival who was somewhere else. */
+export function switched(project: Project, track: number, piece: number | null): Project {
+  const { file, pictures, water, rival } = project;
+  const next = chosen(file, { track, piece, points: 0 });
+  return {
+    ...project,
+    track,
+    piece,
+    pictures: track === project.track && piece === project.piece ? pictures : [],
+    water: track === project.track ? water : null,
+    rival: rival && tooFar(next, rival.track) === null ? rival : null,
+    seed: seedOf(next),
+  };
+}

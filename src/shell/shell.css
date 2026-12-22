@@ -207,3 +207,13 @@
     height: 44px;
   }
 }
+@media (max-width: 340px) {
+  .site-name {
+    font-size: 19px;
+    gap: 6px;
+  }
+  .site-name img {
+    width: 27px;
+    height: 27px;
+  }
+}

@@ -4,14 +4,15 @@ import { drawFrame, drawMap, prepareFrame } from "./draw-frame";
 import { drawPoster, planPoster, rowOf } from "./draw-poster";
 import { projection } from "./geo";
 import { writeGpx } from "./gpx";
-import { cut } from "./land";
+import { cut, type Land } from "./land";
 import { readFile } from "./read";
-import { endsOf, metresOf, prepare, type Route, zonesFor } from "./route";
+import { endsOf, metresOf, momentAt, prepare, type Route, zonesFor } from "./route";
 import { lakeLevel, sampleMiddle, samplePhotoPoints, sampleStops, sampleTrack } from "./sample";
 import { sampleGrid } from "./sample-land";
-import { ground, makeScene, spotOn, startLook } from "./scene";
+import { ground, makeScene, signsFor, spotOn, startLook } from "./scene";
 import { type Outline, type Surface, place } from "./surface";
 import { SvgSurface } from "./svg";
+import type { Stop } from "./track";
 import { wordsFor } from "./words";
 
 const map = projection(sampleMiddle);
@@ -29,12 +30,14 @@ const poster = (title: string, width = 1000, height = 1414) => {
 
 describe("the poster", () => {
   it("is a well-formed document, whatever the title says", () => {
-    const { scene, plan, surface } = poster(`<script>alert("1 & 2")</script>`);
+    // The seventh character of ASCII rings a bell and breaks an XML file.
+    const { scene, plan, surface } = poster(`<script>alert("1 & 2")</script>${String.fromCharCode(7)}`);
     drawPoster(surface, { scene, plan });
     const text = surface.document();
     expect(text.startsWith("<svg ")).toBe(true);
     expect(text.endsWith("</svg>")).toBe(true);
     expect(text).not.toContain("<script");
+    expect(text).not.toContain(String.fromCharCode(7));
     expect(text).not.toContain("<b>");
     expect(text).not.toContain("NaN");
     expect(text).toContain("&lt;script&gt;");
@@ -102,25 +105,34 @@ describe("numbers on the poster", () => {
   });
 });
 
+it("carries a scale bar of a round length, in metres and in feet", () => {
+  const land = cut(sampleGrid(), lakeLevel, 40);
+  for (const [units, wanted] of [["km", "1 km"], ["mi", "2,000 ft"]] as const) {
+    const scene = makeScene({ route, land, look: { ...startLook, camera: "whole" }, words: wordsFor("en", units, "pace") });
+    const surface = new SvgSurface(2480, 3508, { family: "x", measure, title: "" });
+    const { bar, whole, layout } = planPoster(surface, scene);
+    expect(bar?.text).toBe(wanted);
+    // Long enough to measure with, and not across the whole map.
+    expect(((bar?.metres ?? 0) * whole.scale) / layout.unit).toBeGreaterThan(80);
+    expect(((bar?.metres ?? 0) * whole.scale) / layout.unit).toBeLessThanOrEqual(210);
+  }
+});
+
 describe("names of places", () => {
   const land = cut(sampleGrid(), lakeLevel, 40);
-  const signs = sampleStops().map(({ lat, lon, name, kind }) => {
-    const [x, y] = map.flat(lat, lon);
-    const z = ground(land, x, y, 0);
-    return { x, y, z, name, kind, height: z };
-  });
+  const signs = signsFor(sampleStops(), map.flat, route, land, true);
   const prints = samplePhotoPoints.map((point) => {
     const metres = metresOf(route, point) ?? 0;
     return { ...spotOn(route, land, metres), metres, photo: { width: 96, height: 72, address: "data:," }, caption: "", hold: 2 };
   });
   /** Draws and notes where names and photos came to lie. */
-  function drawn(width: number, height: number, draw: (surface: Surface) => void) {
+  function drawn(width: number, height: number, draw: (surface: Surface) => void, wanted = (text: string) => signs.some((sign) => sign.name === text)) {
     const names: (Box & { name: string; alpha: number })[] = [];
     const photos: Box[] = [];
     const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
     const spy = Object.assign(Object.create(Object.getPrototypeOf(surface)), surface, {
       text(name: string, x: number, y: number, { size, weight, align = "left", alpha = 1 }: Parameters<Surface["text"]>[3]) {
-        if (!signs.some((sign) => sign.name === name)) return;
+        if (!wanted(name)) return;
         const wide = measure(name, size, weight);
         names.push({ name, alpha, x: align === "left" ? x : align === "right" ? x - wide : x - wide / 2, y: y - size * 0.8, width: wide, height: size * 0.95 });
       },
@@ -132,6 +144,20 @@ describe("names of places", () => {
     return { names, photos };
   }
   const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+  it("never state a height that was only guessed", () => {
+    const { x, y, z } = momentAt(route, 6000);
+    const stop = (east: number, more: { ele?: number } = {}): Stop => ({ ...map.globe(x + east, y), name: "Top", kind: "summit", ...more });
+    const height = (one: Stop, under: Land | null = land) => signsFor([one], map.flat, route, under)[0].height;
+    // From the file, or from the recording when somebody stood there, or not at all.
+    expect(height(stop(900, { ele: 2502 }))).toBe(2502);
+    expect(height(stop(3))).toBeCloseTo(z, -1);
+    expect(height(stop(900))).toBeNull();
+    expect(height({ ...stop(3), kind: "hut" })).toBeNull();
+    expect(height(stop(3), null)).toBeCloseTo(z, -1);
+    // The land of the sample is no guess.
+    expect(signsFor([stop(900)], map.flat, route, land, true)[0].height).toBeCloseTo(ground(land, x + 900, y, 0), 3);
+  });
 
   it("lie neither under a photo nor half outside the picture", () => {
     for (const [width, height, as] of [[1920, 1080, "film"], [1080, 1080, "film"], [1080, 1350, "film"], [1080, 1920, "film"], [2480, 3508, "poster"], [3508, 2480, "poster"]] as const) {
@@ -145,6 +171,24 @@ describe("names of places", () => {
       for (const name of names) {
         expect([name.name, photos.filter((photo) => overlap(name, photo)).length]).toEqual([name.name, 0]);
         expect(name.alpha).toBeGreaterThan(0.99);
+      }
+    }
+  });
+
+  it("leave the names of a race alone, and so do the photos", () => {
+    const rival = { route: prepare(sampleTrack("dog"), map, { zones }).route as Route, names: ["You", "The shepherd's dog"] as const };
+    for (const [width, height] of [[2480, 3508], [3508, 2480], [1000, 1000]]) {
+      for (const colour of ["plain", "slope"] as const) {
+        const scene = makeScene({ route, rival, land, look: { ...startLook, camera: "whole", colour }, signs, prints, title: "The ridge loop", words });
+        const seen = drawn(width, height, (surface) => drawPoster(surface, { scene, plan: planPoster(surface, scene) }), () => true);
+        const runners = seen.names.filter(({ name }) => /^(You|The shepherd's dog) {2}\d:\d\d:\d\d$/.test(name));
+        expect(runners).toHaveLength(2);
+        const others = [...seen.photos, ...seen.names.filter((one) => !runners.includes(one))];
+        for (const runner of runners) expect(others.filter((one) => overlap(runner, one))).toEqual([]);
+        // Numbers with four digits stand on the contour lines.
+        const legend = seen.names.filter(({ name }) => name === "Slope" || name === "%" || /^-?\d{1,2}$/.test(name));
+        expect(legend.length > 4).toBe(colour === "slope");
+        for (const one of legend) expect(seen.photos.filter((photo) => overlap(one, photo))).toEqual([]);
       }
     }
   });
@@ -166,7 +210,7 @@ describe("names of places", () => {
 
 describe("the saved route", () => {
   it("can be opened again and holds nothing of the hidden part", async () => {
-    const text = writeGpx(route, map, "Up & over");
+    const text = writeGpx(route, map, `Up & over${String.fromCharCode(7)}`);
     const file = await readFile(new Blob([text]));
     const [again] = file.tracks;
     expect(again.name).toBe("Up & over");

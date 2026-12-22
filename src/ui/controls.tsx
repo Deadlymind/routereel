@@ -30,7 +30,14 @@ export function Trail({ label, value, min, max, step = 1, unit, onChange, disabl
   const shown = Number(value.toFixed(digits));
   const take = (text: string) => {
     const wanted = Number(text.replace(",", "."));
-    if (text.trim() && Number.isFinite(wanted)) onChange(clamp(Math.round(wanted / step) * step, min, max));
+    if (!text.trim() || !Number.isFinite(wanted)) return;
+    const next = clamp(Number((Math.round(wanted / step) * step).toFixed(digits)), min, max);
+    if (next !== shown) onChange(next);
+  };
+  /** Somebody who only passes through the field has not changed anything. */
+  const finish = () => {
+    if (typing !== null) take(typing);
+    setTyping(null);
   };
   return (
     <div className="trail">
@@ -51,14 +58,9 @@ export function Trail({ label, value, min, max, step = 1, unit, onChange, disabl
               const wanted = Number(event.target.value);
               if (event.target.value && wanted >= min && wanted <= max) take(event.target.value);
             }}
-            onBlur={(event) => {
-              take(event.target.value);
-              setTyping(null);
-            }}
+            onBlur={finish}
             onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
-              take(event.currentTarget.value);
-              setTyping(null);
+              if (event.key === "Enter") finish();
             }}
           />
           {unit}

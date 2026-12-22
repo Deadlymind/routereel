@@ -1,6 +1,7 @@
 "use client";
 import { Dog, FolderOpen, X } from "lucide-react";
 import { t } from "@/i18n";
+import { limits } from "../project";
 import type { Desk } from "./shared";
 
 type Props = Desk & { busy: boolean; onOpen: () => void; onDog: () => void };
@@ -13,7 +14,7 @@ export function RacePanel({ project, made, edit, busy, onOpen, onDog }: Props) {
     return (
       <section className="part">
         <h2>Two tracks, one start</h2>
-        <p className="hint">Open a second recording of the same tour: a friend’s, or your own from last year. Both markers set off together, and the picture shows who is ahead and by how much.</p>
+        <p className="hint">Open a second recording of the same tour: a friend’s, or your own from last year. Both markers set off together, the video shows who is ahead and by how much, and the poster lists both times.</p>
         <button type="button" className="plain strong" disabled={busy || !route} onClick={onOpen}>
           <FolderOpen size={18} strokeWidth={2} aria-hidden="true" />
           Open a second track
@@ -33,13 +34,13 @@ export function RacePanel({ project, made, edit, busy, onOpen, onDog }: Props) {
   return (
     <section className="part">
       <h2>Two tracks, one start</h2>
-      <label className="field runner">
-        {t("The red line is")}
-        <input type="text" data-user-content="" value={names[0]} maxLength={24} autoComplete="off" onChange={(event) => edit({ you: event.target.value }, "you")} />
+      <label className="field runner" style={{ "--runner": scene?.sheet.route } as React.CSSProperties}>
+        {t("Name of the first track")}
+        <input type="text" data-user-content="" value={names[0]} maxLength={limits.runner} autoComplete="off" onChange={(event) => edit({ you: event.target.value }, "you")} />
       </label>
-      <label className="field runner blue">
-        {t("The blue line is")}
-        <input type="text" data-user-content="" value={names[1]} maxLength={24} autoComplete="off" onChange={(event) => edit((now) => ({ rival: now.rival && { ...now.rival, name: event.target.value } }), "rival")} />
+      <label className="field runner" style={{ "--runner": scene?.sheet.rival } as React.CSSProperties}>
+        {t("Name of the second track")}
+        <input type="text" data-user-content="" value={names[1]} maxLength={limits.runner} autoComplete="off" onChange={(event) => edit((now) => ({ rival: now.rival && { ...now.rival, name: event.target.value } }), "rival")} />
       </label>
       <table className="race" data-user-content="">
         <thead>
@@ -68,7 +69,7 @@ export function RacePanel({ project, made, edit, busy, onOpen, onDog }: Props) {
           {Math.abs(gap) < 1 ? t("Both arrive together.") : t("Ahead at the finish: {name}, by {time}.", { name: names[gap > 0 ? 0 : 1], time: words.time(Math.abs(gap)) })}
         </p>
       ) : (
-        other && <p className="hint">One of the files has no times, so the markers are compared by distance.</p>
+        other && <p className="hint">One of the files has no times, so nobody can win. Both markers walk side by side.</p>
       )}
       <div className="part-row">
         <button type="button" className="plain" disabled={busy} onClick={onOpen}>

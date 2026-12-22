@@ -3,12 +3,13 @@
 import { aim, between, type Box, fit, onScreen, type Place, type View } from "./camera";
 import type { Tick } from "./clock";
 import { type Measure, type Scale, scaleOf } from "./colour";
+import type { Projection } from "./geo";
 import { heightAt, type Land } from "./land";
 import { clamp, mix } from "./numbers";
-import { find, momentAt, type Route, traceOf } from "./route";
+import { find, momentAt, nearby, nearest, type Route, traceOf } from "./route";
 import { type Sheet, type SheetName, sheets } from "./sheets";
 import type { Photograph } from "./surface";
-import type { StopKind } from "./track";
+import type { Stop, StopKind } from "./track";
 import type { Words } from "./words";
 
 export const figures = ["distance", "height", "tempo", "heart", "time"] as const;
@@ -63,7 +64,7 @@ export type Trace = {
   readonly step: Uint8Array;
   readonly starts: ReadonlySet<number>;
 };
-export type Sign = Place & { readonly name: string; readonly kind: StopKind; readonly height: number | null };
+export type Sign = Place & { readonly name: string; readonly kind: StopKind; /** What is written on it. */ readonly height: number | null };
 export type Print = Place & { readonly metres: number; readonly photo: Photograph; readonly caption: string; readonly hold: number };
 export type Rival = { readonly route: Route; readonly trace: Trace; readonly names: readonly [string, string] };
 
@@ -89,6 +90,34 @@ export type Scene = {
 
 /** The height at which something is drawn: on the land, also where that is only an estimate. */
 export const ground = (land: Land | null, x: number, y: number, z: number): number => (land ? heightAt(land.grid, x, y) : z);
+
+/**
+ * Signs for the places in a file. The land beside a recorded way is a guess,
+ * and a guess has no business on a sign: the height of a summit comes from the
+ * file, or from the recording where it passes the place. Only the land of the
+ * sample is `known`.
+ */
+export function signsFor(stops: readonly Stop[], flat: Projection["flat"], route: Route, land: Land | null, known = false): Sign[] {
+  const here = stops.map((stop) => {
+    const [x, y] = flat(stop.lat, stop.lon);
+    return { x, y, stop };
+  });
+  return nearby(route, here).map(({ x, y, stop: { name, kind, ele } }) => {
+    const beside = () => {
+      const { metres, away } = nearest(route, x, y);
+      return { z: momentAt(route, metres).z, away };
+    };
+    const written = () => {
+      if (kind !== "summit") return null;
+      if (known) return land && ground(land, x, y, 0);
+      if (ele !== undefined || !route.z) return ele ?? null;
+      const { z, away } = beside();
+      return away <= 30 ? z : null;
+    };
+    // Without land a place stands as high as the way next to it.
+    return { x, y, z: land ? ground(land, x, y, 0) : beside().z, name, kind, height: written() };
+  });
+}
 
 export function makeTrace(route: Route, scale: Scale | null, land: Land | null = null): Trace {
   const { points, starts } = traceOf(route);

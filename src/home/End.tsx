@@ -1,9 +1,5 @@
-"use client";
-import { useFileDoor } from "./door";
-
 /** The last signpost: its boards are the ways on from here. */
-export function End() {
-  const door = useFileDoor();
+export function End({ onOpen }: { onOpen: () => void }) {
   return (
     <section className="end">
       <div className="end-words">
@@ -14,8 +10,7 @@ export function End() {
         </a>
       </div>
       <div className="end-sign">
-        {door.field}
-        <button type="button" className="board end-board" onClick={door.pick}>
+        <button type="button" className="board end-board" onClick={onOpen}>
           Open a GPS file
         </button>
         <a className="board end-board pale" href="/editor/">

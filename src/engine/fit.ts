@@ -5,7 +5,7 @@ import { ToolError } from "./numbers";
 import { type Stop, TrackBuilder, type TrackFile } from "./track";
 
 type Field = { number: number; size: number; type: number };
-type Definition = { message: number; little: boolean; fields: Field[]; extra: number };
+type Definition = { message: number; little: boolean; fields: Field[]; extra: number; size: number };
 
 /** Seconds from 1970 to the start of FIT time, 31 December 1989. */
 const beginning = 631_065_600;
@@ -18,7 +18,9 @@ export function readFit(bytes: Uint8Array): TrackFile {
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const header = bytes[0];
   if (!isFit(bytes) || header < 12) throw broken();
-  const end = Math.min(bytes.length, header + data.getUint32(4, true));
+  // The length is written when the recording is closed. A device that ran out of battery left a nought there.
+  const long = data.getUint32(4, true);
+  const end = long ? Math.min(bytes.length, header + long) : bytes.length;
   const definitions = new Map<number, Definition>();
   const track = new TrackBuilder();
   const stops: Stop[] = [];
@@ -56,16 +58,21 @@ export function readFit(bytes: Uint8Array): TrackFile {
         for (let index = 0; index < more; index += 1) extra += bytes[at + index * 3 + 1] ?? 0;
         at += more * 3;
       }
-      definitions.set(head & 0x0f, { message, little, fields, extra });
+      definitions.set(head & 0x0f, { message, little, fields, extra, size: fields.reduce((sum, { size }) => sum + size, extra) });
       continue;
     }
     const definition = definitions.get(head & 0x80 ? (head >> 5) & 3 : head & 0x0f);
-    if (!definition) throw broken();
+    if (!definition) {
+      // What came before the damage is still a route.
+      if (track.count > 1) break;
+      throw broken();
+    }
+    // A file that breaks off ends in the middle of a point. Half a position would lie anywhere on earth.
+    if (at + definition.size > end) break;
     if (head & 0x80) clock += ((head & 31) - (clock & 31) + 32) % 32;
     const found = new Map<number, number>();
     let name = "";
     for (const field of definition.fields) {
-      if (at + field.size > end) break;
       if ((field.type & 0x1f) === 7) name = new TextDecoder().decode(bytes.subarray(at, at + field.size)).replace(/\0[\s\S]*$/, "").trim();
       else {
         const value = read(at, field, definition.little);

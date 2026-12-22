@@ -8,11 +8,12 @@ import type { Desk } from "./shared";
 
 export function TextPanel({ project, made, edit, paint }: Desk) {
   const { look, tempo } = project;
-  const { route, title, note } = made;
+  const { known, title, note } = made;
   const reason = (figure: Figure): string | undefined => {
-    if (figure === "height" && !route?.z) return t("This file has no heights.");
-    if (figure === "heart" && !route?.heart) return t("This file has no heart rate.");
-    if ((figure === "tempo" || figure === "time") && !route?.duration) return t("This file has no times.");
+    if (!known) return undefined;
+    if (figure === "height" && !known.z) return t("This file has no heights.");
+    if (figure === "heart" && !known.heart) return t("This file has no heart rate.");
+    if ((figure === "tempo" || figure === "time") && !known.duration) return t("This file has no times.");
     return undefined;
   };
   return (

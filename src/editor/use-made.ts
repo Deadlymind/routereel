@@ -3,18 +3,19 @@
 // scene and the clock. Each step is only worked out again when something it needs has changed.
 import { useEffect, useMemo, useState } from "react";
 import { type Clock, clockOf } from "@/engine/clock";
+import type { Units } from "@/engine/colour";
 import { middleOf, type Projection, projection } from "@/engine/geo";
 import type { Land } from "@/engine/land";
 import { askLand } from "@/engine/land-client";
 import { type Cutting, endsOf, isHidden, metresOf, prepare, type Route, type Zone, zonesFor } from "@/engine/route";
 import { sampleMiddle } from "@/engine/sample";
-import { makeScene, type Print, type Scene, spotOn } from "@/engine/scene";
+import { makeScene, type Print, type Scene, signsFor, spotOn } from "@/engine/scene";
 import type { Photograph } from "@/engine/surface";
 import { chosen, type Track } from "@/engine/track";
 import { type Words, wordsFor } from "@/engine/words";
 import type { Order } from "@/engine/workshop";
 import { t } from "@/i18n";
-import { sampleCaptions, sampleLand, sampleName, samplePhotos, signsFrom } from "@/map/sample-scene";
+import { sampleCaptions, sampleLand, sampleName, samplePhotos, sampleSigns } from "@/map/sample-scene";
 import type { Picture, Project } from "./project";
 
 /** The sample keeps one map, whoever else walks on it. */
@@ -30,6 +31,8 @@ export type Made = {
   readonly route: Route | null;
   /** The whole track, for finding places in it. Never drawn when a part is kept back. */
   readonly whole: Route | null;
+  /** For what the file knows: heights, times, heart rate. That does not depend on whether the circles leave anything to show. */
+  readonly known: Route | null;
   readonly rival: Route | null;
   readonly land: Land | null;
   /** False while the land for the latest change is still being made. */
@@ -47,7 +50,7 @@ export type Made = {
 const titleOf = ({ title, sample, name }: Pick<Project, "title" | "sample" | "name">, track: Track): string => title ?? (sample ? sampleName(track.name) : track.name || name);
 const noteOf = ({ note, sample }: Pick<Project, "note" | "sample">): string => note ?? (sample ? t("Trail run") : "");
 
-type Wish = { readonly flat: Projection; readonly order: Order | "sample" };
+type Wish = { readonly flat: Projection; readonly units: Units; readonly order: Order | "sample" };
 /** Asks for land and keeps the last one on screen until the new one is there. */
 function useLand(wish: Wish | null): { land: Land | null; ready: boolean } {
   const [made, setMade] = useState<(Wish & { land: Land | null }) | null>(null);
@@ -59,7 +62,7 @@ function useLand(wish: Wish | null): { land: Land | null; ready: boolean } {
     };
     // A slider that is being dragged asks many times. Only where it stops counts.
     const timer = setTimeout(() => {
-      (wish.order === "sample" ? sampleLand() : askLand(wish.order)).then(give, () => give(null));
+      (wish.order === "sample" ? sampleLand(wish.units) : askLand(wish.order)).then(give, () => give(null));
     }, 90);
     return () => {
       active = false;
@@ -67,7 +70,7 @@ function useLand(wish: Wish | null): { land: Land | null; ready: boolean } {
     };
   }, [wish]);
   if (!wish) return { land: null, ready: true };
-  return { land: made?.flat === wish.flat ? made.land : null, ready: made?.order === wish.order && made.flat === wish.flat };
+  return { land: made?.flat === wish.flat ? made.land : null, ready: made?.order === wish.order && made.units === wish.units && made.flat === wish.flat };
 }
 
 const opened = new WeakMap<Blob, Promise<Photograph | null>>();
@@ -112,11 +115,11 @@ export function useMade(project: Project, lang: string): Made {
   const { route } = cutting;
 
   const wish = useMemo((): Wish | null => {
-    if (sample && !(rival && !rival.sample)) return { flat, order: "sample" };
+    if (sample && !(rival && !rival.sample)) return { flat, units, order: "sample" };
     if (!route?.z) return null;
     const known = [route, other].flatMap((one) => (one?.z ? [{ x: one.x, y: one.y, z: one.z, count: one.count }] : []));
-    return { flat, order: { kind: "route", known, seed, water } };
-  }, [sample, rival, flat, route, other, seed, water]);
+    return { flat, units, order: { kind: "route", known, seed, water, units } };
+  }, [sample, rival, flat, route, other, seed, water, units]);
   const { land, ready } = useLand(wish);
 
   const words = useMemo(() => wordsFor(lang, units, tempo), [lang, units, tempo]);
@@ -135,9 +138,10 @@ export function useMade(project: Project, lang: string): Made {
   const title = useMemo(() => (lang ? titleOf(project, track) : ""), [project, track, lang]);
   const note = useMemo(() => (lang ? noteOf(project) : ""), [project, lang]);
   const signs = useMemo(() => {
+    if (!lang || !route) return [];
     const open = file.stops.filter((stop) => !isHidden(zones, ...flat.flat(stop.lat, stop.lon)));
-    return lang ? signsFrom(open, flat.flat, land, sample) : [];
-  }, [file, zones, flat, land, sample, lang]);
+    return sample ? sampleSigns(land, open, wish?.order === "sample") : signsFor(open, flat.flat, route, land);
+  }, [file, zones, flat, land, wish, sample, lang, route]);
   const names = useMemo((): [string, string] => (lang ? [you ?? t("You"), rival?.name ?? (rival ? sampleName(rival.track.name) || t("The other one") : "")] : ["", ""]), [you, rival, lang]);
 
   const scene = useMemo(() => {
@@ -147,5 +151,5 @@ export function useMade(project: Project, lang: string): Made {
   }, [route, other, names, land, look, project.as, signs, placed, hold, title, note, words]);
   const clock = useMemo(() => (scene ? clockOf(scene.route, seconds, rhythm, scene.prints) : null), [scene, seconds, rhythm]);
 
-  return { track, flat, zones, cutting, route, whole, rival: other, land, landReady: ready, photosReady, words, placed, title, note, scene, clock };
+  return { track, flat, zones, cutting, route, whole, known: route ?? whole, rival: other, land, landReady: ready, photosReady, words, placed, title, note, scene, clock };
 }

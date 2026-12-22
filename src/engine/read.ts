@@ -10,6 +10,9 @@ export const largestFile = 25 * 1024 * 1024;
 const number = (text: string | undefined): number => (text !== undefined && /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*$/i.test(text) ? Number(text) : Number.NaN);
 const seconds = (text: string): number => Date.parse(text.trim()) / 1000;
 
+/** The height of a named place. Many programs write a nought when they do not know it. */
+const heightOf = (value: number | undefined): Pick<Stop, "ele"> => (value && Number.isFinite(value) ? { ele: value } : {});
+
 /** What a device calls the symbol of a place, sorted into the few that the map can draw. */
 function kindOf(symbol: string): StopKind {
   if (/summit|peak|gipfel|sommet/i.test(symbol)) return "summit";
@@ -23,7 +26,7 @@ export function* readXml(text: string): Generator<number, TrackFile> {
   const stops: Stop[] = [];
   const path: string[] = [];
   let track: TrackBuilder | null = null;
-  let stop: { lat: number; lon: number; name: string; symbol: string } | null = null;
+  let stop: { lat: number; lon: number; ele: number; name: string; symbol: string } | null = null;
   let placemark = "";
   let words = "";
   let point = { lat: Number.NaN, lon: Number.NaN, ele: Number.NaN, time: Number.NaN, heart: Number.NaN };
@@ -49,7 +52,7 @@ export function* readXml(text: string): Generator<number, TrackFile> {
       } else if (name === "trkpt" || name === "rtept") {
         track ??= new TrackBuilder();
         track.add(number(attribute("lat")), number(attribute("lon")));
-      } else if (name === "wpt") stop = { lat: number(attribute("lat")), lon: number(attribute("lon")), name: "", symbol: "" };
+      } else if (name === "wpt") stop = { lat: number(attribute("lat")), lon: number(attribute("lon")), ele: Number.NaN, name: "", symbol: "" };
       else if (name === "Trackpoint") point = { lat: Number.NaN, lon: Number.NaN, ele: Number.NaN, time: Number.NaN, heart: Number.NaN };
       else if (name === "Placemark") placemark = "";
       else if (name === "Track") {
@@ -72,13 +75,14 @@ export function* readXml(text: string): Generator<number, TrackFile> {
       else if (parent === "rtept" && name === "ele" && said) track?.amend("ele", number(said));
       else if (stop && parent === "wpt") {
         if (name === "name") stop.name = said;
+        else if (name === "ele") stop.ele = number(said);
         else if (name === "sym" || name === "type") stop.symbol += ` ${said}`;
       } else if (name === "name" && (parent === "trk" || parent === "rte") && track) track.name = said;
       else if (name === "name" && parent === "Placemark") placemark = said;
       else if (name === "Name" && parent === "Course" && track) track.name = said;
 
       if (name === "wpt" && stop) {
-        if (stop.name && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) stops.push({ lat: stop.lat, lon: stop.lon, name: stop.name.slice(0, 60), kind: kindOf(stop.symbol) });
+        if (stop.name && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) stops.push({ lat: stop.lat, lon: stop.lon, name: stop.name.slice(0, 60), kind: kindOf(stop.symbol), ...heightOf(stop.ele) });
         stop = null;
       } else if (name === "trk" || name === "rte" || name === "Activity" || name === "Course") finish();
       // TCX
@@ -102,8 +106,8 @@ export function* readXml(text: string): Generator<number, TrackFile> {
         const built = line.build();
         if (built) tracks.push(built);
       } else if (name === "coordinates" && parent === "Point" && placemark) {
-        const [lon, lat] = said.split(",");
-        if (Number.isFinite(number(lat)) && Number.isFinite(number(lon))) stops.push({ lat: number(lat), lon: number(lon), name: placemark.slice(0, 60), kind: "place" });
+        const [lon, lat, ele] = said.split(",");
+        if (Number.isFinite(number(lat)) && Number.isFinite(number(lon))) stops.push({ lat: number(lat), lon: number(lon), name: placemark.slice(0, 60), kind: "place", ...heightOf(number(ele)) });
       } else if (name === "when" && parent === "Track") whens.push(seconds(said));
       else if (name === "coord" && parent === "Track") coords.push(said);
       else if (name === "Track" && coords.length && !inside("TrainingCenterDatabase")) {
@@ -165,8 +169,8 @@ export function readGeoJson(text: string): TrackFile {
     else if (value.type === "MultiLineString" && Array.isArray(value.coordinates)) lines(value.coordinates, properties.coordTimes);
     else if (value.type === "LineString") lines([value.coordinates], properties.coordTimes);
     else if (value.type === "Point" && label) {
-      const [lon, lat] = position(value.coordinates);
-      stops.push({ lat, lon, name: label.slice(0, 60), kind: kindOf(typeof properties.natural === "string" ? properties.natural : "") });
+      const [lon, lat, ele] = position(value.coordinates);
+      stops.push({ lat, lon, name: label.slice(0, 60), kind: kindOf(typeof properties.natural === "string" ? properties.natural : ""), ...heightOf(ele) });
     }
   };
   read(root, {}, 0);
@@ -208,10 +212,12 @@ async function readBytes(bytes: Uint8Array, onProgress?: (share: number) => void
 async function readArchive(bytes: Uint8Array<ArrayBuffer>, onProgress?: (share: number) => void): Promise<TrackFile> {
   const files: { name: string; found: TrackFile }[] = [];
   let first: unknown = null;
-  for await (const { name, bytes: inside, share } of unzip(bytes, /\.(gpx|tcx|fit|kml|geojson|json)$/i, mostUnpacked)) {
+  // Some sites pack every recording once more before they pack them all together.
+  for await (const { name, bytes: inside, share } of unzip(bytes, /\.(gpx|tcx|fit|kml|geojson|json)(\.gz)?$/i, mostUnpacked)) {
     onProgress?.(share);
     try {
-      files.push({ name: name.replace(/\.\w+$/, ""), found: await readBytes(inside) });
+      const open = isGzip(inside) ? await inflate(new Blob([inside]), "gzip", mostUnpacked) : inside;
+      files.push({ name: name.replace(/\.gz$/i, "").replace(/\.\w+$/, ""), found: await readBytes(open) });
     } catch (problem) {
       first ??= problem;
     }

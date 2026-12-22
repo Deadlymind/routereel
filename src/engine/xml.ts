@@ -19,6 +19,10 @@ const decode = (text: string): string =>
       })
     : text;
 
+const written: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+/** A text as it may stand in a file that this app writes. XML has no way to say a control character, so those are left out. */
+export const asXml = (text: string): string => text.replace(/[^\P{Cc}\t\n\r]|[\uFFFE\uFFFF]/gu, "").replace(/[&<>"]/g, (sign) => written[sign] ?? sign);
+
 /** Without the prefix of its namespace: gpxtpx:hr is hr. */
 const local = (name: string): string => name.slice(name.indexOf(":") + 1);
 const broken = () => new ToolError("Could not read this XML file.");

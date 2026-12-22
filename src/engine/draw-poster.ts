@@ -3,9 +3,10 @@
 import { t } from "@/i18n";
 import { type Box, onScreen, type View } from "./camera";
 import type { Tick } from "./clock";
-import { type Block, drawLegend, drawMap, halved, type Prepared, ridgeCurve, ridgeLine, ridgeScale, meanOf } from "./draw-frame";
+import { type Block, drawLegend, drawMap, drawRunners, halved, legendSize, type Prepared, ridgeCurve, ridgeLine, ridgeScale, meanOf, type Runner } from "./draw-frame";
+import { overlap, pin } from "./draw-photos";
 import { placeNames } from "./draw-route";
-import { mix } from "./numbers";
+import { farOf, metresPerFoot, mix } from "./numbers";
 import { type Scene, spotOn, wholeView } from "./scene";
 import { outline, polygon, still, type Surface } from "./surface";
 import type { Reading } from "./words";
@@ -63,7 +64,18 @@ export type PosterPlan = Prepared & {
   readonly numbersFrom: number;
   readonly numbersRoom: number;
   readonly bar: { readonly x: number; readonly y: number; readonly metres: number; readonly text: string } | null;
+  /** The two of a race with their times, and where they are listed. */
+  readonly race: { readonly top: number; readonly runners: readonly [Runner, Runner] } | null;
 };
+
+/** Who needed how long. */
+function resultOf({ route, rival, words }: Scene): readonly [Runner, Runner] | null {
+  if (!rival) return null;
+  const own = route.duration ?? Number.POSITIVE_INFINITY;
+  const other = rival.route.duration ?? Number.POSITIVE_INFINITY;
+  const runner = (name: string, time: number, against: number): Runner => ({ text: Number.isFinite(time) ? `${name}  ${words.time(time)}` : name, first: time < against });
+  return [runner(rival.names[0], own, other), runner(rival.names[1], other, own)];
+}
 
 /** As large as the room allows, in one line or in two. */
 function bigTitle(surface: Surface, text: string, room: number, most: number, least: number): Block {
@@ -103,7 +115,17 @@ export function planPoster(surface: Surface, scene: Scene): PosterPlan {
   const foot = Math.min(titleTop, numbersTop, height - margin * 0.7) - (lying ? 44 : 58) * unit;
   const peak = profile ? foot - (lying ? 120 : 168) * unit : foot;
 
-  const top = margin + (scene.scale && look.legend ? 104 * unit : 0);
+  // On a poster that lies on its side the runners stand across from the legend, else below it.
+  const legend = scene.scale && look.legend ? (legendSize.tall + 16) * unit : 0;
+  const runners = resultOf(scene);
+  const race = runners && { top: margin + (lying ? 0 : legend), runners };
+  const heads: Box[] = [];
+  if (legend) heads.push({ x: lying && !words.rtl ? width - margin - legendSize.wide * unit : margin, y: margin, width: lying ? legendSize.wide * unit : room, height: legendSize.tall * unit });
+  if (race) {
+    const wide = 34 * unit + Math.max(...race.runners.map(({ text }) => surface.measure(text, 30 * unit, 760, true)));
+    heads.push({ x: words.rtl ? width - margin - wide : margin, y: race.top, width: wide, height: 80 * unit });
+  }
+  const start = Math.max(margin + legend, race ? race.top + 96 * unit : 0);
   const ridge = ridgeScale(route, words, foot, peak);
   const heights = profile ? ridgeLine(route, 80) : null;
   /** The upper edge of the ridge between two places on the picture. */
@@ -112,10 +134,18 @@ export function planPoster(surface: Surface, scene: Scene): PosterPlan {
     const first = Math.max(0, Math.floor((from / width) * 79));
     return ridge(Math.max(...heights.subarray(first, Math.min(80, Math.ceil((to / width) * 79) + 1))));
   };
-  // The map comes down as far as the way stays clear of the ridge.
+  // The map comes down as far as the way stays clear of the ridge, and begins where no photo covers what stands at the top.
+  let top = start;
   let low = profile ? mix(foot, peak, 0.45) : foot - margin * 0.3;
-  let free: Box = { x: margin, y: top, width: room, height: Math.max(height * 0.2, low - top) };
+  const between = (): Box => ({ x: margin, y: top, width: room, height: Math.max(height * 0.2, low - top) });
+  let free = between();
   let whole = wholeView(scene, free);
+  const covered = () =>
+    scene.prints.some((print) => {
+      const [x, y] = onScreen(whole, print);
+      const size = (pin.size + 14) * unit;
+      return heads.some((head) => overlap(head, { x: x - size / 2, y: y - (pin.size + pin.lift + 10) * unit, width: size, height: size }));
+    });
   const clear = () => {
     for (let index = 0; index <= 160; index += 1) {
       const [x, y] = onScreen(whole, spotOn(route, scene.land, (route.length * index) / 160));
@@ -123,15 +153,18 @@ export function planPoster(surface: Surface, scene: Scene): PosterPlan {
     }
     return true;
   };
-  while (low > peak - 24 * unit && !clear()) {
-    low -= 10 * unit;
-    free = { ...free, height: Math.max(height * 0.2, low - top) };
+  for (;;) {
+    if (low > peak - 24 * unit && !clear()) low -= 10 * unit;
+    else if (top < start + 90 * unit && covered()) top += 10 * unit;
+    else break;
+    free = between();
     whole = wholeView(scene, free);
   }
 
   // The bar with the scale stands where the ridge is low.
-  const far = words.units === "km" ? 1000 : 1609.344;
-  const metres = ([0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500].map((step) => step * far).reverse().find((long) => long * whole.scale <= 210 * unit) ?? 0) || 0;
+  const far = farOf(words.units);
+  const lengths = [...(words.units === "km" ? [50, 100, 200, 500] : [200, 500, 1000, 2000].map((feet) => feet * metresPerFoot)), ...[1, 2, 5, 10, 20, 50, 100, 200, 500].map((step) => step * far)];
+  const metres = lengths.reverse().find((one) => one * whole.scale <= 210 * unit) ?? 0;
   const long = metres * whole.scale;
   const text = metres >= far ? words.join(words.distance(metres, 0)) : words.join(words.short(metres));
   const way = Array.from({ length: 161 }, (_, index) => onScreen(whole, spotOn(route, scene.land, (route.length * index) / 160)));
@@ -140,8 +173,8 @@ export function planPoster(surface: Surface, scene: Scene): PosterPlan {
   const at = metres > 0 ? places.find(({ x, y }) => vacant(x, y)) : undefined;
   const bar = at ? { ...at, metres, text } : null;
   const barBox: Box[] = bar ? [{ x: bar.x - 20 * unit, y: bar.y - 44 * unit, width: long + 40 * unit, height: 80 * unit }] : [];
-  const sides = placeNames(surface, scene, whole, { unit, letters: 1 }, [{ x: 0, y: 0, width, height: top - 12 * unit }, { x: 0, y: mix(foot, peak, 0.8), width, height }, ...barBox]);
-  return { layout: { unit, letters: 1, margin, free, foot, peak, numbers: bottom, figures: [] }, whole, sides, title, titleAt, noteAt, note, totals, columns, row: rowOf(surface, totals, columns, numbersRoom, unit), numbersFrom: lying ? width - margin - numbersRoom : margin, numbersRoom, bar };
+  const sides = placeNames(surface, scene, whole, { unit, letters: 1 }, [{ x: 0, y: 0, width, height: start - 12 * unit }, { x: 0, y: mix(foot, peak, 0.8), width, height }, ...barBox]);
+  return { layout: { unit, letters: 1, margin, free, foot, peak, numbers: bottom, figures: [] }, whole, sides, title, titleAt, noteAt, note, totals, columns, row: rowOf(surface, totals, columns, numbersRoom, unit), numbersFrom: lying ? width - margin - numbersRoom : margin, numbersRoom, bar, race };
 }
 
 const done = (route: Scene["route"]): Tick => ({ metres: route.length, pause: null, close: 0, finish: 1, begin: 1 });
@@ -172,11 +205,12 @@ function drawBar(surface: Surface, { sheet, pose }: Scene, { bar, whole, layout:
 export type PosterFrame = { readonly scene: Scene; readonly plan: PosterPlan; readonly paintLand?: (surface: Surface, view: View) => void; readonly focus?: number | null };
 export function drawPoster(surface: Surface, { scene, plan, paintLand, focus }: PosterFrame): void {
   const { route, sheet, words, look } = scene;
-  const { layout, title, titleAt, note, noteAt, totals, columns, row, numbersFrom, numbersRoom } = plan;
+  const { layout, title, titleAt, note, noteAt, totals, columns, row, numbersFrom, numbersRoom, race } = plan;
   const { unit, margin, foot, peak } = layout;
   const { width, height } = surface;
   drawMap(surface, { scene, tick: done(route), prepared: plan, paintLand, focus, marker: false });
   if (scene.scale && look.legend) drawLegend(surface, scene, { unit, margin }, margin);
+  if (race) drawRunners(surface, scene, layout, race.top, words.rtl, race.runners);
   drawBar(surface, scene, plan);
 
   const profile = look.profile && route.z !== null;

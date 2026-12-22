@@ -27,8 +27,10 @@ function holds({ canvas, brush }: ReturnType<typeof makeCanvas>): boolean {
 
 export type Still = { readonly scene: Scene; readonly width: number; readonly height: number } & ({ readonly as: "poster" } | { readonly as: "film"; readonly tick: Tick });
 
+type Way = { readonly signal?: AbortSignal; /** Called with a share from 0 to 1. */ readonly onProgress?: (share: number) => void };
+
 /** Draws one picture in full size without holding up the page. */
-export async function stillPng(still: Still): Promise<Blob> {
+export async function stillPng(still: Still, { signal, onProgress }: Way = {}): Promise<Blob> {
   const { scene, width, height } = still;
   await fontsReady(scene.words.lang);
   const family = mapFamily();
@@ -40,7 +42,13 @@ export async function stillPng(still: Still): Promise<Blob> {
   try {
     const ready = async ({ whole, layout, cards }: Prepared) => {
       plates.prepare(scene, whole, width, height, layout.unit, cards);
-      while (!plates.work(14)) await breathe();
+      while (!plates.work(14)) {
+        signal?.throwIfAborted();
+        // Packing the picture takes the rest of the time.
+        onProgress?.(plates.share * 0.85);
+        await breathe();
+      }
+      onProgress?.(0.85);
     };
     if (still.as === "poster") {
       const plan = planPoster(surface, scene);

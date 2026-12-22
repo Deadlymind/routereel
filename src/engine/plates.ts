@@ -54,13 +54,25 @@ type Plate = {
   readonly view: View;
   readonly canvas: Canvas;
   readonly work: Generator<number>;
+  /** From 0 to 1 while it is being drawn. */
+  share: number;
   done: boolean;
 };
+
+const same = (one: readonly unknown[], other: readonly unknown[]): boolean => one.length === other.length && one.every((value, at) => value === other[at]);
+
+/** Gives the memory of a plate back now, not when the browser gets around to it: one can take 64 MB, and a slider asks for many. */
+function release(plate: Plate | null): void {
+  if (!plate) return;
+  plate.canvas.width = 0;
+  plate.canvas.height = 0;
+}
 
 export class LandPlates {
   private far: Plate | null = null;
   private near: Plate | null = null;
-  private key: unknown[] = [];
+  private farKey: unknown[] = [];
+  private nearKey: unknown[] = [];
   private paper = "";
   private readonly family: string;
   private readonly largest: number;
@@ -74,18 +86,25 @@ export class LandPlates {
   private make(scene: Scene, view: View, unit: number, width: number, height: number): Plate {
     const { canvas, brush } = makeCanvas(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
     const { land, sheet, look } = scene;
-    return { view, canvas, work: landSteps(new CanvasSurface(brush, this.family), land, view, sheet, { unit, lines: look.lines, heights: true }), done: false };
+    return { view, canvas, work: landSteps(new CanvasSurface(brush, this.family), land, view, sheet, { unit, lines: look.lines, heights: true }), share: 0, done: false };
   }
 
   /** Says what will be needed. Nothing is drawn yet, and nothing at all when it is the same as before. */
   prepare(scene: Scene, whole: View, width: number, height: number, unit: number, cards: readonly (Card | null)[] = []): void {
     const { look, pose, land } = scene;
     const near = look.camera === "follow" ? closeUp(scene, whole, width, height, cards) : null;
-    const key = [land, look.sheet, look.lines, pose.tilt, pose.turn, pose.lift, pose.base, whole.scale, whole.left, whole.top, width, height, near?.view.scale, near?.view.left, near?.view.top, near?.width, near?.height];
-    if (key.length === this.key.length && key.every((one, at) => one === this.key[at])) return;
-    this.key = key;
+    const both = [land, look.sheet, look.lines, pose.tilt, pose.turn, pose.lift, pose.base, width, height];
+    const farKey = [...both, whole.scale, whole.left, whole.top];
+    const nearKey = near ? [...both, near.view.scale, near.view.left, near.view.top, near.width, near.height] : [];
     this.paper = scene.sheet.tints[0];
-    this.far = this.make(scene, whole, unit, width, height);
+    if (!same(farKey, this.farKey)) {
+      this.farKey = farKey;
+      release(this.far);
+      this.far = this.make(scene, whole, unit, width, height);
+    }
+    if (same(nearKey, this.nearKey)) return;
+    this.nearKey = nearKey;
+    release(this.near);
     this.near = null;
     if (!near) return;
     const share = Math.min(1, Math.sqrt(this.largest / (near.width * near.height)));
@@ -98,11 +117,19 @@ export class LandPlates {
     const until = performance.now() + budget;
     for (const plate of [this.far, this.near]) {
       while (plate && !plate.done) {
-        plate.done = plate.work.next().done === true;
+        const step = plate.work.next();
+        plate.done = step.done === true;
+        plate.share = step.done ? 1 : step.value;
         if (performance.now() >= until) return !this.pending();
       }
     }
     return true;
+  }
+
+  /** How much of the land is drawn, from 0 to 1. */
+  get share(): number {
+    const plates = [this.far, this.near].filter((plate) => plate !== null);
+    return plates.reduce((sum, { share }) => sum + share, 0) / (plates.length || 1);
   }
 
   private pending(): boolean {
@@ -134,15 +161,12 @@ export class LandPlates {
     return true;
   }
 
-  /** Gives the memory back. */
   close(): void {
-    for (const plate of [this.far, this.near]) {
-      if (!plate) continue;
-      plate.canvas.width = 0;
-      plate.canvas.height = 0;
-    }
+    release(this.far);
+    release(this.near);
     this.far = null;
     this.near = null;
-    this.key = [];
+    this.farKey = [];
+    this.nearKey = [];
   }
 }

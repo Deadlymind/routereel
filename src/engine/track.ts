@@ -17,7 +17,7 @@ export type Track = {
 };
 export type StopKind = "summit" | "hut" | "water" | "place";
 /** A named place in the file, or one that someone put on the map. */
-export type Stop = Spot & { readonly name: string; readonly kind: StopKind };
+export type Stop = Spot & { readonly name: string; readonly kind: StopKind; /** Metres above the sea, where the file says so. */ readonly ele?: number };
 export type TrackFile = { readonly tracks: readonly Track[]; readonly stops: readonly Stop[] };
 
 const mostPoints = 250_000;
@@ -28,6 +28,9 @@ export function moves({ lat, lon, pieces }: Pick<Track, "lat" | "lon" | "pieces"
   for (let at = 1; at < lat.length; at += 1) if (!fresh.has(at) && (lat[at] !== lat[at - 1] || lon[at] !== lon[at - 1])) return true;
   return false;
 }
+
+/** A strap that has lost the skin writes a nought. Nobody walks on with that. */
+const beating = (heart: number): number => (heart > 0 ? heart : Number.NaN);
 
 /** Collects points while a file is being read. */
 export class TrackBuilder {
@@ -61,21 +64,29 @@ export class TrackBuilder {
     this.lon.push(lon);
     this.ele.push(ele);
     this.time.push(time);
-    this.heart.push(heart);
+    this.heart.push(beating(heart));
   }
 
   /** Fills in what a format says after the position of a point. */
   amend(field: "ele" | "time" | "heart", value: number): void {
     if (field === "ele" && Math.abs(value) > 1_000_000) throw new ToolError("This track contains invalid coordinates.");
-    if (this.lat.length) this[field][this.lat.length - 1] = value;
+    if (this.lat.length) this[field][this.lat.length - 1] = field === "heart" ? beating(value) : value;
+  }
+
+  /** Whether somebody simply went on here: a lap, or a red light, is a mark on one way and not the beginning of another. */
+  private goesOn(at: number): boolean {
+    const gap = this.time[at] - this.time[at - 1];
+    // No recording is faster than an aeroplane. Two files glued together may be.
+    return gap >= 0 && gap <= 15 && distance({ lat: this.lat[at - 1], lon: this.lon[at - 1] }, { lat: this.lat[at], lon: this.lon[at] }) <= 300 * Math.max(1, gap);
   }
 
   /** Null when there is no line in it. */
   build(): Track | null {
     // A piece of one point draws nothing, and neither does one in which nobody moved.
     const long: [from: number, to: number][] = [];
-    this.pieces.forEach((from, index) => {
-      const to = this.pieces[index + 1] ?? this.lat.length;
+    const starts = this.pieces.filter((from) => from === 0 || !this.goesOn(from));
+    starts.forEach((from, index) => {
+      const to = starts[index + 1] ?? this.lat.length;
       if (to - from >= 2) long.push([from, to]);
     });
     const moving = long.filter(([from, to]) => {

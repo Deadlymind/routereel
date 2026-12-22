@@ -49,6 +49,8 @@ export function Lock({ hidden, onOpen }: { hidden: string | null; onOpen: () => 
 /** The profile under the picture: the time axis of the film, with the photos standing where the marker stops. */
 export function Timeline({ route, clock, tick, seconds, playing, words, placed, picked, hidden, onSeek, onToggle, onPick, onMove, onHidden }: Props) {
   const posts = useRef<HTMLDivElement>(null);
+  /** The photo that is being dragged: where the finger took hold of it, and where it stood then. */
+  const held = useRef<{ readonly x: number; readonly metres: number; moved: boolean } | null>(null);
   const heights = useMemo(() => shape(route), [route]);
   const now = momentAt(route, tick.metres);
   const facts = [
@@ -57,10 +59,6 @@ export function Timeline({ route, clock, tick, seconds, playing, words, placed, 
     ...(route.duration ? [words.join(words.tempoOf(now.speed ?? 0))] : []),
     ...(now.heart === null ? [] : [words.join(words.heart(now.heart))]),
   ];
-  const metresAt = (x: number) => {
-    const box = posts.current?.getBoundingClientRect();
-    return box?.width ? clamp((x - box.left) / box.width) * route.length : 0;
-  };
   return (
     <div className="timeline">
       <div className="timeline-line" style={{ "--first": heights[0], "--last": heights[heights.length - 1] } as React.CSSProperties}>
@@ -78,11 +76,22 @@ export function Timeline({ route, clock, tick, seconds, playing, words, placed, 
                 aria-label={t("Photo {name} at {place}", { name: caption, place: words.join(words.distance(metres)) })}
                 style={{ "--share": `${share * 100}%`, "--high": ridgeAt(heights, share) } as React.CSSProperties}
                 onPointerDown={(event) => {
-                  if (!event.button) event.currentTarget.setPointerCapture(event.pointerId);
+                  if (event.button) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  held.current = { x: event.clientX, metres, moved: false };
                 }}
                 onPointerMove={(event) => {
+                  const from = held.current;
+                  const wide = posts.current?.getBoundingClientRect().width;
+                  if (!from || !wide) return;
+                  const dx = event.clientX - from.x;
                   // A click with an unsteady hand is not a move.
-                  if (event.currentTarget.hasPointerCapture(event.pointerId) && Math.abs(metresAt(event.clientX) - metres) > route.length * 0.006) onMove(picture.id, metresAt(event.clientX));
+                  if (!from.moved && Math.abs(dx) < 5) return;
+                  from.moved = true;
+                  onMove(picture.id, clamp(from.metres + (dx / wide) * route.length, 0, route.length));
+                }}
+                onLostPointerCapture={() => {
+                  held.current = null;
                 }}
                 onClick={() => onPick(picture.id, metres)}
                 onKeyDown={(event) => {

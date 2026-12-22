@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cut, estimate, type Grid, heightAt, rings, spacing } from "./land";
 import { projection } from "./geo";
+import { metresPerFoot } from "./numbers";
 import { prepare, type Route } from "./route";
 import { sampleMiddle, sampleTrack } from "./sample";
 
@@ -39,6 +40,21 @@ describe("contour lines", () => {
       expect(range / step).toBeLessThan(45);
       expect(Number((step * 10 ** (2 - Math.floor(Math.log10(step)))).toFixed(6)) % 50).toBe(0);
     }
+  });
+
+  it("lie at round feet on a map that is read in feet", () => {
+    const { plates, labels, step } = cut(cone(161), null, undefined, metresPerFoot);
+    const whole = (value: number) => expect(Math.abs(value - Math.round(value))).toBeLessThan(0.001);
+    const apart = step / metresPerFoot;
+    whole(apart);
+    for (const { height } of plates) whole(height / metresPerFoot / apart);
+    expect(labels.length).toBeGreaterThan(0);
+    for (const { written, height } of labels) {
+      expect(Number(written)).toBeCloseTo(height / metresPerFoot, 1);
+      whole(Number(written) / (apart * 5));
+    }
+    // In metres the same hill has round metres on its lines.
+    for (const { written, height } of cut(cone(161)).labels) expect(Number(written)).toBe(height);
   });
 
   it("become plates that lie on each other from the valley to the summit", () => {

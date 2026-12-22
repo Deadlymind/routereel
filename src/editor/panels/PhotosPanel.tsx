@@ -1,6 +1,7 @@
 "use client";
 import { ImagePlus, Trash2 } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { farOf } from "@/engine/numbers";
 import { pointAt } from "@/engine/route";
 import { t } from "@/i18n";
 import { Trail } from "@/ui/controls";
@@ -19,7 +20,7 @@ export function PhotosPanel({ project, made, edit, picked, busy, onAdd, onPick, 
   const { pictures, hold, sample } = project;
   const { placed, route, words } = made;
   const change = (id: string, patch: Partial<Picture>, label: string) => edit((now) => ({ pictures: now.pictures.map((one) => (one.id === id ? { ...one, ...patch } : one)) }), `${label}-${id}`);
-  const far = words.units === "mi" ? 1609.344 : 1000;
+  const far = farOf(words.units);
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     // On a phone this would pull the profile away from under the finger.

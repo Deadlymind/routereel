@@ -131,10 +131,14 @@ export const recordable = (): string | null => {
   return ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((type) => MediaRecorder.isTypeSupported(type)) ?? null;
 };
 
+const unseen = () => new ToolError("Recording stopped because the tab was hidden. Keep it visible until the video is saved.");
+
 /** The way for older browsers: play the film once and record it while it runs. */
 export async function recordFilm({ width, height, fps, seconds, draw, onProgress, signal }: Omit<Film, "canvas" | "container">, canvas: HTMLCanvasElement): Promise<Blob> {
   const type = recordable();
   if (!type) throw new ToolError("This browser cannot write videos. Try a recent version of Chrome, Edge, Firefox or Safari, or save the poster instead.");
+  // Nothing moves in a hidden tab, and the film would show its first picture all the time.
+  if (document.hidden) throw unseen();
   draw(0);
   const stream = canvas.captureStream(fps);
   const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: bitrateFor({ width, height, fps }) });
@@ -152,7 +156,7 @@ export async function recordFilm({ width, height, fps, seconds, draw, onProgress
         if (problem) failed(problem);
       };
       const away = () => {
-        if (document.hidden) stop(new ToolError("Recording stopped because the tab was hidden. Keep it visible until the video is saved."));
+        if (document.hidden) stop(unseen());
       };
       document.addEventListener("visibilitychange", away);
       recorder.onerror = () => stop(new ToolError("Recording failed. Choose a smaller size or try another browser."));
@@ -164,7 +168,12 @@ export async function recordFilm({ width, height, fps, seconds, draw, onProgress
           return;
         }
         const now = (performance.now() - begin) / 1000;
-        draw(Math.min(now, seconds));
+        try {
+          draw(Math.min(now, seconds));
+        } catch (problem) {
+          stop(problem);
+          return;
+        }
         onProgress(Math.min(1, now / seconds));
         if (now >= seconds + 0.12) stop();
         else frame = requestAnimationFrame(step);

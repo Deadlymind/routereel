@@ -60,6 +60,13 @@
   line-height: 1.24;
   letter-spacing: 0;
 }
+/* Lines end between words, not inside one. */
+.card-text p:lang(ko) {
+  word-break: keep-all;
+}
+.card-text p:lang(ja) {
+  word-break: auto-phrase;
+}
 .card-text p:lang(ur) {
   font-size: 58px;
   line-height: 1.9;

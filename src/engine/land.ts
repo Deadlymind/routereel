@@ -22,7 +22,7 @@ export type Plate = {
   readonly lit: Outline;
   readonly shade: Outline;
 };
-export type Label = { readonly x: number; readonly y: number; readonly dx: number; readonly dy: number; readonly height: number };
+export type Label = { readonly x: number; readonly y: number; readonly dx: number; readonly dy: number; readonly height: number; /** What stands there, in metres or in feet. */ readonly written: string };
 
 export type Land = {
   readonly grid: Grid;
@@ -226,7 +226,7 @@ function lighting(all: readonly Float32Array[]): { lit: Float32Array[]; shade: F
 }
 
 /** Straight places on the heavy lines, far enough apart, where the height can be written. */
-function labels(plates: readonly Plate[], grid: Grid, water: number | null): Label[] {
+function labels(plates: readonly Plate[], grid: Grid, water: number | null, measure: number): Label[] {
   const extent = grid.cell * (grid.size - 1);
   const found: Label[] = [];
   for (const plate of plates) {
@@ -256,14 +256,14 @@ function labels(plates: readonly Plate[], grid: Grid, water: number | null): Lab
         const a = (best - reach + count) % count;
         const b = (best + reach) % count;
         const length = Math.hypot(ring[b * 2] - ring[a * 2], ring[b * 2 + 1] - ring[a * 2 + 1]);
-        found.push({ x: ring[best * 2], y: ring[best * 2 + 1], dx: (ring[b * 2] - ring[a * 2]) / length, dy: (ring[b * 2 + 1] - ring[a * 2 + 1]) / length, height: plate.height });
+        found.push({ x: ring[best * 2], y: ring[best * 2 + 1], dx: (ring[b * 2] - ring[a * 2]) / length, dy: (ring[b * 2 + 1] - ring[a * 2 + 1]) / length, height: plate.height, written: String(Math.round((plate.height / measure) * 10) / 10) });
       }
     }
   }
   return found;
 }
 
-/** Metres between two contour lines, so that there are neither a handful nor a hundred of them. */
+/** Metres or feet between two contour lines, so that there are neither a handful nor a hundred of them. */
 export function spacing(range: number): number {
   const wanted = Math.max(2, range / 26);
   const power = 10 ** Math.floor(Math.log10(wanted));
@@ -271,15 +271,19 @@ export function spacing(range: number): number {
   return [1, 2, 2.5, 4, 5, 10].map((step) => step * power).reduce((best, step) => (off(step) < off(best) ? step : best));
 }
 
-/** Cuts the grid into plates. `water` floods everything below that height. */
-export function cut(grid: Grid, water: number | null = null, step?: number): Land {
+/**
+ * Cuts the grid into plates. `water` floods everything below that height.
+ * The lines lie at round numbers of `measure`, which is so many metres long: a
+ * map that is read in feet has other lines than one in metres. `step` counts in it too.
+ */
+export function cut(grid: Grid, water: number | null = null, step?: number, measure = 1): Land {
   let low = Number.POSITIVE_INFINITY;
   let high = Number.NEGATIVE_INFINITY;
   for (const height of grid.heights) {
     if (height < low) low = height;
     if (height > high) high = height;
   }
-  const apart = step ?? spacing(high - low);
+  const apart = (step ?? spacing((high - low) / measure)) * measure;
   const heights = framed(grid);
   // A bump of a few cells would stand on the map like a post.
   const smallest = 14;
@@ -303,7 +307,7 @@ export function cut(grid: Grid, water: number | null = null, step?: number): Lan
     high,
     step: apart,
     plates,
-    labels: labels(plates, grid, water),
+    labels: labels(plates, grid, water, measure),
     water: flooded,
     flat: {
       thin: together((plate) => plate.area, (plate) => !plate.heavy, true),

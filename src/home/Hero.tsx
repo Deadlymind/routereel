@@ -17,11 +17,19 @@ import { Choice } from "@/ui/controls";
 import { useFrames, useGlide, useStill } from "@/ui/motion";
 import { Ridge } from "@/ui/Ridge";
 import { useLocale } from "@/use-locale";
-import { useFileDoor } from "./door";
 
 const relief = startLook.tilt;
+/** How the map lies once it has risen. */
+const level = { tilt: relief, turn: 0 };
 /** Seconds for the whole way when it is played. */
 const film = 20;
+
+/**
+ * Where the marker stops after the opening: where the signpost stands on the
+ * calm side of the map, under the words. On a phone that is almost home, where
+ * the signpost covers no name.
+ */
+const restFor = (rtl: boolean): number => (window.innerWidth <= 900 ? 0.93 : rtl ? 0.9 : 0.26);
 
 /** Heights along the way between 0 and 1, for the ridge. */
 function shapeOf(route: Route, count = 260): number[] {
@@ -39,7 +47,7 @@ function linesOf(element: Element | null | undefined, { left, top }: DOMRect): B
 }
 const scaled = ({ x, y, width, height }: Box, by: number): Box => ({ x: x * by, y: y * by, width: width * by, height: height * by });
 
-export function Hero() {
+export function Hero({ onOpen }: { onOpen: () => void }) {
   const lang = useLocale();
   const dark = useDark();
   const still = useStill();
@@ -48,11 +56,14 @@ export function Hero() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const words = useRef<HTMLDivElement>(null);
   const floor = useRef<HTMLDivElement>(null);
-  const door = useFileDoor();
-  const glide = useGlide();
+  // The map that rises or lies down, and the camera that comes closer: neither may break the other off.
+  const { glide: rise, halt: hold } = useGlide();
+  const { glide: come } = useGlide();
 
   const [at, setAt] = useState(0.26);
-  const [pose, setPose] = useState({ tilt: relief, turn: 0 });
+  const [pose, setPose] = useState(level);
+  /** The tilt that the map is on its way to. */
+  const [goal, setGoal] = useState<number | null>(null);
   const [close, setClose] = useState(0);
   const [moving, setMoving] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -67,16 +78,14 @@ export function Hero() {
   );
   const posed = useMemo(() => scene && (pose.tilt === relief && pose.turn === 0 ? scene : turned(scene, pose.tilt, pose.turn)), [scene, pose]);
 
-  // The one big moment: the flat map rises, and the marker sets out. It stops
-  // where the signpost stands on the calm side of the map, under the words. On
-  // a phone that is almost home, where the signpost covers no name.
+  // The one big moment: the flat map rises, and the marker sets out.
   useEffect(() => {
     if (!scene || risen) return;
-    const rest = window.innerWidth <= 900 ? 0.93 : text.rtl ? 0.9 : 0.26;
+    const rest = restFor(text.rtl);
     const arrive = () => {
       setMoving(false);
       setRisen(true);
-      setPose({ tilt: relief, turn: 0 });
+      setPose(level);
       setAt(rest);
     };
     if (still) {
@@ -84,7 +93,7 @@ export function Hero() {
       return;
     }
     setMoving(true);
-    glide(
+    rise(
       1.3,
       (share) => {
         setPose({ tilt: relief * soft(share), turn: -0.3 * (1 - soft(share)) });
@@ -92,7 +101,7 @@ export function Hero() {
       },
       arrive,
     );
-  }, [scene, risen, still, glide, text.rtl]);
+  }, [scene, risen, still, rise, text.rtl]);
 
   useScreen(canvas, ({ dpr }) => {
     const element = canvas.current;
@@ -117,23 +126,38 @@ export function Hero() {
     return { scene: posed, tick: { ...quiet, metres: at * route.length, close }, as: { box: scaled(box, dpr), unit: (wide ? Math.min(1, whole.height / 900) : 0.68) * dpr, avoid: avoid.map((one) => scaled(one, dpr)) }, moving };
   });
 
+  /** Whoever takes hold of anything while the map still rises goes on from the finished picture. */
+  const settled = () => {
+    hold();
+    setGoal(null);
+    setMoving(false);
+    if (risen) return pose;
+    setRisen(true);
+    setPose(level);
+    setAt(restFor(text.rtl));
+    return level;
+  };
   /** The camera comes closer as soon as somebody walks. */
   const approach = () => {
     if (close > 0) return;
     if (still) setClose(1);
-    else glide(0.7, (share) => setClose(Math.max(0.001, soft(share))));
+    else come(0.7, (share) => setClose(Math.max(0.001, soft(share))));
   };
   const tiltTo = (tilt: number) => {
-    const from = pose;
+    const from = settled();
     if (still) {
       setPose({ tilt, turn: 0 });
       return;
     }
+    setGoal(tilt);
     setMoving(true);
-    glide(
+    rise(
       0.55,
       (share) => setPose({ tilt: mix(from.tilt, tilt, soft(share)), turn: from.turn * (1 - soft(share)) }),
-      () => setMoving(false),
+      () => {
+        setGoal(null);
+        setMoving(false);
+      },
     );
   };
 
@@ -143,7 +167,7 @@ export function Hero() {
     if (next >= 1) setPlaying(false);
   });
   const toggle = () => {
-    setRisen(true);
+    settled();
     approach();
     if (!playing && at >= 1) setAt(0);
     setPlaying(!playing);
@@ -162,7 +186,7 @@ export function Hero() {
         onPointerDown={(event) => {
           if (event.button || !scene) return;
           event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { x: event.clientX, y: event.clientY, ...pose };
+          drag.current = { x: event.clientX, y: event.clientY, ...settled() };
         }}
         onPointerMove={(event) => {
           const from = drag.current;
@@ -170,7 +194,6 @@ export function Hero() {
           const dx = event.clientX - from.x;
           const dy = event.clientY - from.y;
           if (!moving && Math.hypot(dx, dy) < 4) return;
-          setRisen(true);
           setMoving(true);
           setPose({ turn: from.turn - dx * 0.005, tilt: event.pointerType === "touch" ? from.tilt : clamp(from.tilt - dy * 0.004, 0, 1.12) });
         }}
@@ -183,12 +206,11 @@ export function Hero() {
         <h1>Turn your GPS route into a film</h1>
         <p>Open the file from your watch or phone. RouteReel lays out the land around it, walks the whole way again and saves that as a video. Nothing leaves your device.</p>
         <div className="hero-doors">
-          {door.field}
-          <button type="button" className="board" onClick={door.pick}>
+          <button type="button" className="board" onClick={onOpen}>
             <FolderOpen size={21} strokeWidth={2} aria-hidden="true" />
             Open a GPS file
           </button>
-          <button type="button" className="link" onClick={() => enterEditor({ kind: "sample", point: pointAt(route, at * route.length), ...pose }).catch(() => location.assign("/editor/"))}>
+          <button type="button" className="link" onClick={() => enterEditor({ kind: "sample", point: pointAt(route, at * route.length), ...settled() }).catch(() => location.assign("/editor/"))}>
             Open this route in the editor
           </button>
         </div>
@@ -203,7 +225,7 @@ export function Hero() {
           boards={boards}
           onSeek={(next) => {
             setPlaying(false);
-            setRisen(true);
+            settled();
             approach();
             setAt(next);
           }}
@@ -216,7 +238,7 @@ export function Hero() {
           <p>
             <span>Drag the signpost to walk.</span> <span className="hero-more">Drag the map to turn it.</span>
           </p>
-          <Choice label={t("View")} quiet value={pose.tilt < 0.1 ? "flat" : "relief"} options={[{ value: "flat", text: t("Flat") }, { value: "relief", text: t("Relief") }]} onChange={(value) => tiltTo(value === "flat" ? 0 : relief)} />
+          <Choice label={t("View")} quiet value={(goal ?? pose.tilt) < 0.1 ? "flat" : "relief"} options={[{ value: "flat", text: t("Flat") }, { value: "relief", text: t("Relief") }]} onChange={(value) => tiltTo(value === "flat" ? 0 : relief)} />
         </div>
       </div>
     </section>

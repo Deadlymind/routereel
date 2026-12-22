@@ -1,5 +1,6 @@
 // Finds the place of a photo on the route: by its position, else by its time.
 import type { Shot } from "./exif";
+import { clamp } from "./numbers";
 import { find, nearest, type Route } from "./route";
 
 export type How = "place" | "time" | "hand";
@@ -17,13 +18,11 @@ function metresAtClock(route: Route, utc: number): number | null {
   const last = falling ? clock[0] : clock[count - 1];
   // A picture at the car park, just before or after, belongs to the way as well.
   if (utc < first - 900 || utc > last + 900) return null;
-  const series = falling ? Float64Array.from(clock, (value) => -value) : clock;
-  const wanted = falling ? -utc : utc;
-  if (wanted <= series[0]) return 0;
-  if (wanted >= series[count - 1]) return length;
-  const at = Math.min(count - 2, find(series, wanted, count));
-  const run = series[at + 1] - series[at];
-  return d[at] + (run > 0 ? (wanted - series[at]) / run : 0) * (d[at + 1] - d[at]);
+  if (utc <= first) return falling ? length : 0;
+  if (utc >= last) return falling ? 0 : length;
+  const at = Math.min(count - 2, find(clock, utc, count));
+  const run = clock[at + 1] - clock[at];
+  return d[at] + (run ? clamp((utc - clock[at]) / run) : 0) * (d[at + 1] - d[at]);
 }
 
 /**

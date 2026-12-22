@@ -11,9 +11,9 @@ RouteReel turns the GPS file of a hike, run or ride into a film of the way: a ma
 - **Opens what watches and apps hand out:** GPX, TCX, FIT, KML, KMZ and GeoJSON, also inside a ZIP or `.gz`, up to 25 MB and 250,000 points for one track.
 - **Hides where you live:** everything within 200 metres of the start and the finish is cut out of the preview, the video, the poster and the saved route. It is on by default, and the radius goes from 50 metres to 2 kilometres.
 - **Draws the land:** a flat hiking map with contour lines, or a relief of paper layers that you turn and tilt. Five map colours, lakes, names, distance marks.
-- **Tells the tour:** distance, height, pace or speed, heart rate and time on screen, in kilometres or miles. The line can be coloured by slope, speed, height or heart rate, with a legend that shows where each colour is.
+- **Tells the tour:** distance, height, pace or speed, heart rate and time on screen, in kilometres or miles, with contour lines at round metres or round feet to match. The line can be coloured by slope, speed, height or heart rate, with a legend that shows where each colour is.
 - **Places photos** by their position or their time, or wherever you drag them on the elevation profile. The marker stops at each one, and the camera glides aside to make room for it.
-- **Races two tracks** of the same place against each other, with the gap at every moment.
+- **Races two tracks** of the same place against each other. The video shows the gap at every moment, the poster both times.
 - **Saves a video** as MP4 or WebM from 720p to 4K, in four shapes, 3 to 60 seconds long; **a poster** as PNG for A4, A3 or A2, or as SVG; a single picture; and the route without its ends as GPX.
 - Undo and redo, a draft that survives closing the tab, keyboard control, light and dark, phones, 20 languages, and it opens without a connection after the first visit.
 

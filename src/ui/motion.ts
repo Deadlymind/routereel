@@ -31,12 +31,14 @@ export function useFrames(running: boolean, step: (seconds: number) => void): vo
   }, [running]);
 }
 
-/** Moves from 0 to 1 once and reports every step. Starting again breaks off the run before. */
-export function useGlide(): (seconds: number, step: (share: number) => void, done?: () => void) => void {
+type Glide = (seconds: number, step: (share: number) => void, done?: () => void) => void;
+/** Moves from 0 to 1 once and reports every step. Starting again breaks off the run before, and so does `halt`. */
+export function useGlide(): { readonly glide: Glide; readonly halt: () => void } {
   const frame = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
-  return useCallback((seconds, step, done) => {
-    cancelAnimationFrame(frame.current);
+  const halt = useCallback(() => cancelAnimationFrame(frame.current), []);
+  useEffect(() => halt, [halt]);
+  const glide = useCallback<Glide>((seconds, step, done) => {
+    halt();
     const begin = performance.now();
     const tick = (now: number) => {
       const share = Math.min(1, (now - begin) / 1000 / seconds);
@@ -45,5 +47,6 @@ export function useGlide(): (seconds: number, step: (share: number) => void, don
       else done?.();
     };
     frame.current = requestAnimationFrame(tick);
-  }, []);
+  }, [halt]);
+  return { glide, halt };
 }

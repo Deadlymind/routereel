@@ -296,6 +296,15 @@ dialog {
     min-height: 44px;
   }
 }
+/* On the symbol of something that is being made. */
+.turning {
+  animation: around 1.1s linear infinite;
+}
+@keyframes around {
+  to {
+    rotate: 1turn;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -29,7 +29,7 @@ const middle = { x: door[0] + 90, y: door[1] - 190 };
 
 let asked: Promise<Land | null> | null = null;
 const valley = (): Promise<Land | null> => {
-  asked ??= askLand({ kind: "sample", water: lakeLevel, step: 10, around: { x: middle.x, y: middle.y, reach: 2300 } });
+  asked ??= askLand({ kind: "sample", water: lakeLevel, units: "km", step: 10, around: { x: middle.x, y: middle.y, reach: 2300 } });
   return asked;
 };
 

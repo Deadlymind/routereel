@@ -48,7 +48,8 @@ export function SavedWork() {
   if (state.kind === "work") {
     const { kept } = state;
     const { project } = kept.value;
-    const when = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeStyle: "short" }).format(kept.at);
+    // The English of these pages is British.
+    const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : lang, { dateStyle: "long", timeStyle: "short" }).format(kept.at);
     const photos = project.pictures.filter(({ from }) => typeof from !== "number").length;
     return (
       <div className="kept-here">

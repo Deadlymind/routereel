@@ -2,7 +2,7 @@
 // so that no recording changes its language in the middle.
 import { rtl, t } from "@/i18n";
 import type { Tempo, Units } from "./colour";
-import { clamp } from "./numbers";
+import { clamp, farOf, metresPerFoot } from "./numbers";
 
 /** A number and its unit, apart from each other because they are drawn in two sizes. */
 export type Reading = { readonly value: string; readonly unit: string };
@@ -89,12 +89,12 @@ export function wordsFor(lang: string, units: Units, tempo: Tempo): Words {
       }
       return format.format(Math.abs(share) < 0.005 / 10 ** digits ? 0 : share);
     },
-    distance: (metres, digits = 2) => far(metres / (imperial ? 1609.344 : 1000), digits),
-    short: (metres) => tall(metres / (imperial ? 0.3048 : 1), 0),
-    height: (metres) => tall(metres / (imperial ? 0.3048 : 1), 0),
+    distance: (metres, digits = 2) => far(metres / farOf(units), digits),
+    short: (metres) => tall(metres / (imperial ? metresPerFoot : 1), 0),
+    height: (metres) => tall(metres / (imperial ? metresPerFoot : 1), 0),
     tempoOf(speed) {
-      if (tempo === "speed") return fast((speed * 3600) / (imperial ? 1609.344 : 1000), 1);
-      const seconds = (imperial ? 1609.344 : 1000) / Math.max(0.05, speed);
+      if (tempo === "speed") return fast((speed * 3600) / farOf(units), 1);
+      const seconds = farOf(units) / Math.max(0.05, speed);
       const { unit } = slow(5, 0);
       // Somebody who stands still has no pace.
       return { value: speed < 0.28 ? "–" : time(clamp(seconds, 0, 5999)), unit };

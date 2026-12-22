@@ -140,7 +140,7 @@ export function* landSteps(surface: Surface, land: Land | null, view: View, shee
     if (angle > Math.PI / 2) angle -= Math.PI;
     if (angle < -Math.PI / 2) angle += Math.PI;
     const size = 13 * unit;
-    surface.text(String(label.height), x - Math.sin(angle) * size * -0.34, y + Math.cos(angle) * size * 0.34, { size, weight: 650, colour: sheet.shade, align: "center", halo: colour(label.height), haloWidth: size * 0.5, turn: angle, tabular: true });
+    surface.text(label.written, x - Math.sin(angle) * size * -0.34, y + Math.cos(angle) * size * 0.34, { size, weight: 650, colour: sheet.shade, align: "center", halo: colour(label.height), haloWidth: size * 0.5, turn: angle, tabular: true });
   }
 }
 

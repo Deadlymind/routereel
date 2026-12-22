@@ -1,7 +1,7 @@
 // The poster as an SVG document: lines stay lines and words stay words.
 import { type Letters, type Matrix, type Outline, type Pen, type Photograph, place, type Surface } from "./surface";
+import { asXml } from "./xml";
 
-const clean = (text: string) => text.replace(/[&<>"]/g, (sign) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[sign] ?? sign);
 const short = (value: number) => String(Math.round(value * 10) / 10);
 
 /** Path data. Round outlines bend through the middle of each stretch, like the canvas does it. */
@@ -69,7 +69,7 @@ export class SvgSurface implements Surface {
     const anchor = align === "center" ? "middle" : (align === "left") !== Boolean(rtl) ? "start" : "end";
     const rim = halo ? ` stroke="${halo}" stroke-width="${short(haloWidth)}" stroke-linejoin="round" paint-order="stroke"` : "";
     const style = `${tabular ? "font-variant-numeric:tabular-nums;" : ""}${rtl ? "direction:rtl;" : ""}`;
-    this.body.push(`<text x="${short(x)}" y="${short(y)}" font-size="${short(size)}" font-weight="${weight}" fill="${colour}" text-anchor="${anchor}"${rim}${turn ? ` transform="rotate(${short((turn * 180) / Math.PI)} ${short(x)} ${short(y)})"` : ""}${style ? ` style="${style}"` : ""}${this.shade(alpha)}>${clean(text)}</text>`);
+    this.body.push(`<text x="${short(x)}" y="${short(y)}" font-size="${short(size)}" font-weight="${weight}" fill="${colour}" text-anchor="${anchor}"${rim}${turn ? ` transform="rotate(${short((turn * 180) / Math.PI)} ${short(x)} ${short(y)})"` : ""}${style ? ` style="${style}"` : ""}${this.shade(alpha)}>${asXml(text)}</text>`);
   }
 
   measure(text: string, size: number, weight: number, tabular?: boolean): number {
@@ -94,6 +94,6 @@ export class SvgSurface implements Surface {
   document(faces = ""): string {
     const { family, title } = this.options;
     const face = faces ? `<style>${faces}</style>` : "";
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${this.width}" height="${this.height}" viewBox="0 0 ${this.width} ${this.height}" font-family="${clean(family.replaceAll('"', "'"))}"><title>${clean(title)}</title>${face}${this.body.join("")}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${this.width}" height="${this.height}" viewBox="0 0 ${this.width} ${this.height}" font-family="${asXml(family.replaceAll('"', "'"))}"><title>${asXml(title)}</title>${face}${this.body.join("")}</svg>`;
   }
 }

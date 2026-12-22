@@ -2,9 +2,18 @@ import { describe, expect, it } from "vitest";
 import { sampleTrack } from "@/engine/sample";
 import type { TrackFile } from "@/engine/track";
 import { pixelsFor } from "./film-size";
-import { limits, newProject, ratioOf, sampleProject, shapes, switched, tooFar } from "./project";
+import { limits, newProject, ratioOf, sampleProject, shapes, shortName, switched, tooFar } from "./project";
 
 const file: TrackFile = { tracks: [sampleTrack(), sampleTrack("dog")], stops: [] };
+
+describe("a name in a race", () => {
+  it("is cut between two words when a file brings a whole sentence", () => {
+    expect(shortName(" Ada ")).toBe("Ada");
+    expect(shortName("Round the lake in the rain")).toBe("Round the lake in the…");
+    expect(shortName("Donaudampfschifffahrtsgesellschaft")).toBe("Donaudampfschifffahrtsg…");
+    expect(shortName("x".repeat(24))).toHaveLength(24);
+  });
+});
 
 describe("a new project", () => {
   it("always hides the start and the finish, whatever the last one did", () => {
@@ -37,6 +46,16 @@ it("drops the photos when another track is chosen, because they belong to the po
   expect(project.pictures).toHaveLength(3);
   expect(switched({ ...project, file }, 1, null).pictures).toHaveLength(0);
   expect(switched({ ...project, file }, project.track, project.piece).pictures).toHaveLength(3);
+});
+
+it("drops the lake and a rival from elsewhere when another track is chosen", () => {
+  const [here, dog] = file.tracks;
+  const abroad = { ...here, lat: here.lat.map((lat) => lat - 20) };
+  const project = { ...sampleProject(), file: { tracks: [here, dog, abroad], stops: [] }, water: 1500, rival: { track: dog, name: null, sample: true } };
+  expect(switched(project, 1, null).rival).toBe(project.rival);
+  expect(switched(project, 1, null).water).toBeNull();
+  expect(switched(project, 2, null).rival).toBeNull();
+  expect(switched(project, 0, null).water).toBe(1500);
 });
 
 it("only lets tracks race that are in the same part of the world", () => {

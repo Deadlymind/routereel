@@ -18,11 +18,18 @@ export type Player = {
   pause: () => void;
 };
 
+/** The second of the film at which the marker is there. Without a photo to stand in front of, nothing keeps it from walking on. */
+function secondOf(clock: Clock, { metres, since }: Spot): number {
+  const arrived = clock.when(metres);
+  const later = clamp(arrived + since, 0, clock.total);
+  return Math.abs(clock.at(later).metres - clamp(metres, 0, clock.at(clock.total).metres)) < 0.5 ? later : arrived;
+}
+
 /** Remembers the place on the route rather than the second of the film, so the marker stays where it is while the film gets longer or shorter. */
 export function usePlayer(clock: Clock | null): Player {
   const [spot, setSpot] = useState<Spot>({ metres: 0, since: 0 });
   const [playing, setPlaying] = useState(false);
-  const seconds = clock ? clamp(clock.when(spot.metres) + spot.since, 0, clock.total) : 0;
+  const seconds = useMemo(() => (clock ? secondOf(clock, spot) : 0), [clock, spot]);
   const latest = useRef({ clock, seconds });
   useEffect(() => {
     latest.current = { clock, seconds };
