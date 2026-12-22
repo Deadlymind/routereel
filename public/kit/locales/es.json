@@ -135,8 +135,14 @@
   "Goes well with {app}": "Combina bien con {app}",
   "Apps": "Aplicaciones",
   "You also changed this in another tab. Here is the newer version.": "También cambiaste esto en otra pestaña. Esta es la versión más reciente.",
+  "Your saved work is open. What you changed before that was put aside.": "Tu trabajo guardado está abierto. Lo que cambiaste antes se ha dejado aparte.",
+  "This is what you changed before your saved work opened.": "Esto es lo que cambiaste antes de que se abriera tu trabajo guardado.",
   "Show the other one": "Mostrar la otra",
   "This is the version from the other tab.": "Esta es la versión de la otra pestaña.",
   "Switch back": "Volver",
-  "Put it on a product": "Ponerlo en un producto"
+  "Put it on a product": "Ponerlo en un producto",
+  "Not every file could be opened.": "No se pudieron abrir todos los archivos.",
+  "Left out: {names}": "Omitidos: {names}",
+  "Only {name} was opened.": "Solo se abrió {name}.",
+  "This app takes one file at a time.": "Esta aplicación abre un archivo a la vez."
 }
