@@ -1,5 +1,5 @@
 "use client";
-import { House } from "lucide-react";
+import { House, MoveDiagonal2 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onScreen, type View } from "@/engine/camera";
@@ -160,7 +160,9 @@ export function Hidden() {
               <span className="hidden-door" style={place(door[0], door[1])} aria-hidden="true">
                 <House size={19} strokeWidth={2.4} />
               </span>
-              <span className="hidden-knob" style={place(zone.x + zone.radius * Math.cos(-0.5), zone.y + zone.radius * Math.sin(-0.5))} aria-hidden="true" />
+              <span className="hidden-knob" style={place(zone.x + zone.radius * Math.SQRT1_2, zone.y + zone.radius * Math.SQRT1_2)} aria-hidden="true">
+                <MoveDiagonal2 size={20} strokeWidth={2.4} />
+              </span>
             </>
           )}
           <figcaption>What you see</figcaption>

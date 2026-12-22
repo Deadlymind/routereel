@@ -119,7 +119,10 @@ export class Screen {
     else {
       const frame = { scene, tick, prepared, paintLand, focus, marker };
       if (as === "film") drawFrame(surface, frame);
-      else over?.(surface, drawMap(surface, frame));
+      else {
+        const view = drawMap(surface, frame);
+        over?.(surface, view);
+      }
     }
     if (missing) this.frame = requestAnimationFrame(this.draw);
     else if (!moving) {

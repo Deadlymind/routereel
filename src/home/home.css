@@ -303,12 +303,10 @@
   box-shadow: 0 0 0 2px var(--on-forest);
 }
 .hidden-knob {
-  width: 28px;
-  height: 28px;
   border-radius: 50%;
-  border: 6px solid #fbfcf7;
-  background: var(--route);
-  box-shadow: 0 0 0 1.5px #1e3b2f;
+  background: #fbfcf7;
+  color: #1e3b2f;
+  box-shadow: 0 0 0 2px #1e3b2f;
 }
 .hidden-foot {
   display: grid;
@@ -487,7 +485,10 @@
     gap: 12px;
   }
   .hero-foot p {
-    font-size: 15px;
+    font-size: 16px;
+  }
+  .hero-foot .cells {
+    flex-wrap: nowrap;
   }
   .films {
     padding: 30px 20px 60px;
@@ -531,6 +532,9 @@
 }
 /* On a phone the tall film stands beside the colours. */
 @media (max-width: 620px) {
+  .hero-more {
+    display: none;
+  }
   .films {
     display: grid;
     grid-template-columns: 9fr 8fr;

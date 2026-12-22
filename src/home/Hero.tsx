@@ -212,7 +212,9 @@ export function Hero() {
           <button type="button" className="round" onClick={toggle} aria-label={playing ? t("Pause") : t("Play")}>
             {playing ? <Pause size={20} strokeWidth={2.4} aria-hidden="true" /> : <Play size={20} strokeWidth={2.4} aria-hidden="true" />}
           </button>
-          <p>Drag the signpost to walk, or the map to turn it.</p>
+          <p>
+            <span>Drag the signpost to walk.</span> <span className="hero-more">Drag the map to turn it.</span>
+          </p>
           <Choice label={t("View")} quiet value={pose.tilt < 0.1 ? "flat" : "relief"} options={[{ value: "flat", text: t("Flat") }, { value: "relief", text: t("Relief") }]} onChange={(value) => tiltTo(value === "flat" ? 0 : relief)} />
         </div>
       </div>
