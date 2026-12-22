@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Box, onScreen } from "./camera";
-import { drawFrame, drawMap, prepareFrame, viewOf } from "./draw-frame";
+import { drawFrame, drawMap, prepareBare, prepareFrame, viewOf } from "./draw-frame";
 import { levelAt, levelSize } from "./draw-levels";
 import { overlap, pinBox } from "./draw-photos";
 import { projection } from "./geo";
@@ -8,7 +8,7 @@ import { cut } from "./land";
 import { metresOf, prepare, type Route } from "./route";
 import { lakeLevel, sampleMiddle, samplePhotoPoints, sampleStops, sampleTrack } from "./sample";
 import { sampleGrid } from "./sample-land";
-import { makeScene, signsFor, spotOn, startLook } from "./scene";
+import { hiddenBehind, makeScene, signsFor, spotOn, startLook } from "./scene";
 import type { Surface } from "./surface";
 import { SvgSurface } from "./svg";
 import { wordsFor } from "./words";
@@ -68,6 +68,38 @@ describe("heights on the contour lines", () => {
         expect([...others, ...pins].filter((other) => overlap(box, other))).toEqual([]);
       }
     }
+  });
+
+  it("say nothing about a ridge that they only stand behind", () => {
+    const scene = makeScene({ route, land, look: startLook, signs, words });
+    const { spy } = watched(1920, 1080);
+    const { whole, layout, levels } = prepareFrame(spy, scene);
+    const seen = levels();
+    expect(seen.length).toBeGreaterThan(10);
+    for (const [view, chosen] of [[whole, seen.filter(({ far }) => far)], [{ ...whole, scale: whole.scale * startLook.zoom }, seen.filter(({ near }) => near)]] as const) {
+      // As far below them on the picture as they are high, and twice as far, the same land goes on.
+      for (const lines of [1, 2, 3]) {
+        const step = (levelSize * layout.unit * lines) / (view.scale * Math.cos(view.tilt));
+        const labels = chosen.map(({ label }) => label);
+        const hidden = hiddenBehind({ count: labels.length, x: labels.map(({ x }) => x), y: labels.map(({ y }) => y + step), z: labels.map(({ height }) => height) }, land, scene.pose);
+        expect([...hidden].filter(Boolean)).toEqual([]);
+      }
+    }
+  });
+
+  it("keep their distance from the words of a page", () => {
+    const scene = makeScene({ route, land, look: { ...startLook, camera: "whole" }, signs, words });
+    const { spy } = watched(1440, 900);
+    const box = { x: 0, y: 0, width: 1440, height: 900 };
+    const free = prepareBare(spy, scene, { box, unit: 1 });
+    const [first] = free.levels();
+    const { x, y } = levelAt(free.whole, first.label, 1);
+    // A line of text that ends one word before the number.
+    const line = { x: x - 340, y: y - 12, width: 300, height: 24 };
+    const beside = prepareBare(spy, scene, { box, unit: 1, avoid: [line] });
+    expect(beside.whole).toEqual(free.whole);
+    expect(beside.levels().map(({ label }) => label)).not.toContain(first.label);
+    expect(beside.levels().length).toBeGreaterThan(3);
   });
 
   it("are gone before the edge or the title cuts them while the camera follows", () => {

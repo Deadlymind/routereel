@@ -92,8 +92,9 @@
 /*
   Messages come in at the upper corner of the desk, across from the title of
   the film. The lower edge belongs to its numbers and to the button that saves it.
+  While a window is open they stand in the window, and this is not their place.
 */
-body:has(.editor) .k-toasts {
+body:has(.editor) .k-toasts:not([popover]) {
   top: 138px;
   bottom: auto;
   inset-inline-end: 404px;
@@ -739,7 +740,7 @@ body:has(.editor) .k-toast {
   .editor {
     --margin: 364px;
   }
-  body:has(.editor) .k-toasts {
+  body:has(.editor) .k-toasts:not([popover]) {
     inset-inline-end: 364px;
   }
   .panel,
@@ -920,9 +921,12 @@ body:has(.editor) .k-toast {
     padding-bottom: 150px;
   }
   /* The upper half is the picture here. Messages stand above the tabs, where the thumb is. */
-  body:has(.editor) .k-toasts {
+  body:has(.editor) {
+    --k-toast-bottom: calc(134px + env(safe-area-inset-bottom));
+  }
+  body:has(.editor) .k-toasts:not([popover]) {
     top: auto;
-    bottom: calc(134px + env(safe-area-inset-bottom));
+    bottom: var(--k-toast-bottom);
     inset-inline-end: 0;
     align-items: center;
   }

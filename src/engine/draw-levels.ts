@@ -43,16 +43,20 @@ function touches(ax: number, ay: number, bx: number, by: number, wide: number, t
 }
 
 /**
- * The heights that can be read in full. Half a number beside the way, or one
- * that looks out from under a name, is worse than none. On a picture that
- * stands still it is known what `covers` the map, and what the edge would cut.
+ * The heights that can be read in full, and that say something about the land
+ * they stand on. Half a number beside the way, or one that looks out from under
+ * a name, is worse than none. On a picture that stands still it is known what
+ * `covers` the map, and what the edge would cut.
  */
 function readable(surface: Surface, scene: Scene, view: View, lettering: Lettering, sides: readonly (Side | null)[], covers?: readonly Box[]): Set<Label> {
   const { land, look, signs, prints, trace, rival } = scene;
   const chosen = new Set<Label>();
   if (!land) return chosen;
   const { unit } = lettering;
-  const taken = [...(covers ?? []), ...prints.map((print) => pinBox(view, print, unit))];
+  const rim = levelSize * unit;
+  const taken = prints.map((print) => pinBox(view, print, unit));
+  // At the end of a line of text a number would read like its next word.
+  for (const { x, y, width, height } of covers ?? []) taken.push({ x: x - rim * 2.5, y: y - rim, width: width + rim * 5, height: height + rim * 2 });
   if (look.places) {
     signs.forEach((sign, index) => {
       const side = sides[index];
@@ -63,12 +67,16 @@ function readable(surface: Surface, scene: Scene, view: View, lettering: Letteri
   }
   const ways = (rival ? [trace, rival.trace] : [trace]).map(({ count, x, y, z, starts }) => ({ starts, points: Array.from({ length: count }, (_, at) => onScreen(view, { x: x[at], y: y[at], z: z[at] })) }));
   // From the middle of the way to the edge of its rim, or of the marks on it.
-  const line = Math.max(look.weight / 2 + 4, look.marks ? 18 : 0) * unit;
+  const line = Math.max(look.weight / 2 + 7, look.marks ? 18 : 0) * unit;
   const { labels } = land;
-  const behind = hiddenBehind({ count: labels.length, x: labels.map(({ x }) => x), y: labels.map(({ y }) => y), z: labels.map(({ height }) => height) }, land, scene.pose);
+  // Right above a ridge a height of the valley behind it would seem to be that of the ridge. So the land below it on the picture has to be in sight as well.
+  const below = (rim * 3.5) / (view.scale * Math.max(0.2, Math.cos(view.tilt)));
+  const [behind, tight] = [0, below].map((step) =>
+    hiddenBehind({ count: labels.length, x: labels.map(({ x }) => x + Math.sin(view.turn) * step), y: labels.map(({ y }) => y + Math.cos(view.turn) * step), z: labels.map(({ height }) => height) }, land, scene.pose),
+  );
   const spots: { readonly x: number; readonly y: number }[] = [];
   labels.forEach((label, index) => {
-    if (behind[index]) return;
+    if (behind[index] || tight[index]) return;
     const { x, y, angle, size, wide, tall, across, down } = levelAt(view, label, unit);
     if (spots.some((other) => Math.hypot(other.x - x, other.y - y) < levelGap * unit)) return;
     if (covers && Math.min(x - across, y - down, surface.width - x - across, surface.height - y - down) < size) return;

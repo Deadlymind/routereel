@@ -12,8 +12,10 @@ type Props = Pick<Desk, "project" | "edit"> & {
   canUndo: boolean;
   canRedo: boolean;
   /** What to say about keeping the work, or null while there is nothing to keep. */
-  kept: "yes" | "refused" | null;
+  kept: keyof typeof keeping | null;
 };
+
+const keeping = { yes: "Kept in this browser", soon: "Saving your work", refused: "This browser keeps nothing. Save before you leave." };
 
 /** A small frame of the shape it stands for. */
 function Outline({ ratio }: { ratio: number }) {
@@ -44,7 +46,7 @@ export function Bar({ project, edit, onOpen, undo, redo, canUndo, canRedo, kept 
           <strong data-user-content="" title={sample ? undefined : name}>
             {sample ? t("Sample trail") : name}
           </strong>
-          {kept && <small className={kept === "refused" ? "alarm" : undefined}>{kept === "yes" ? "Kept in this browser" : "This browser keeps nothing. Save before you leave."}</small>}
+          {kept && <small className={kept === "refused" ? "alarm" : undefined}>{keeping[kept]}</small>}
         </p>
       </div>
       <div className="bar-make">

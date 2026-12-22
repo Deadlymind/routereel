@@ -23,13 +23,16 @@ export type Command = {
   onlyKeys?: boolean;
 };
 
-type Entry = { current: readonly Command[] };
+/** Without `run` for keys that a part of the page handles by itself: they are only listed. */
+export type Listed = Omit<Command, "run"> & Partial<Pick<Command, "run">>;
+
+type Entry = { current: readonly Listed[] };
 const entries = new Set<Entry>();
-let shown: readonly Command[] = [];
+let shown: readonly Listed[] = [];
 const listeners = new Set<() => void>();
 
 const collect = () => [...entries].flatMap((entry) => entry.current.filter((command) => command.when !== false));
-const same = (a: readonly Command[], b: readonly Command[]) =>
+const same = (a: readonly Listed[], b: readonly Listed[]) =>
   a.length === b.length && a.every((one, index) => one.id === b[index].id && one.title === b[index].title && String(one.keys) === String(b[index].keys));
 function refresh(): void {
   const next = collect();
@@ -38,10 +41,10 @@ function refresh(): void {
   for (const listener of listeners) listener();
 }
 
-export const keysOf = (command: Command): readonly string[] => (typeof command.keys === "string" ? [command.keys] : (command.keys ?? []));
+export const keysOf = (command: Pick<Listed, "keys">): readonly string[] => (typeof command.keys === "string" ? [command.keys] : (command.keys ?? []));
 
 /** Offer these commands while the component is on the page. */
-export function useCommands(commands: readonly Command[]): void {
+export function useCommands(commands: readonly Listed[]): void {
   const entry = useRef<Entry>({ current: [] });
   // Runs after every render, so the commands always see the latest state.
   useEffect(() => {
@@ -58,8 +61,8 @@ export function useCommands(commands: readonly Command[]): void {
   }, []);
 }
 
-const none: readonly Command[] = [];
-export function useCommandList(): readonly Command[] {
+const none: readonly Listed[] = [];
+export function useCommandList(): readonly Listed[] {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
@@ -76,7 +79,7 @@ export function useCommandList(): readonly Command[] {
 export function runCommand(id: string): void {
   collect()
     .find((command) => command.id === id)
-    ?.run();
+    ?.run?.();
 }
 
 /** Listens for the keys. Mounted once, by <Kit>. */
@@ -88,6 +91,7 @@ export function useCommandKeys(): void {
       // An open dialog has the keyboard to itself.
       const dialog = document.querySelector("dialog:modal");
       for (const command of collect()) {
+        if (!command.run) continue;
         const hit = keysOf(command).find((keys) => matches(keys, event));
         if (!hit) continue;
         if (writing && !(command.whileWriting ?? hit.includes("mod"))) continue;

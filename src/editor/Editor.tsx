@@ -77,6 +77,9 @@ export function Editor() {
       history.reset({ ...fresh, ...saved.project, look: { ...fresh.look, ...saved.project.look } });
       setOutput({ ...startOutput, ...saved.output });
       setRestored(true);
+      // It may also be the version of another tab, which is chosen later.
+      setBound("rest");
+      setPicked(null);
     },
     draftVersion,
   );
@@ -396,7 +399,7 @@ export function Editor() {
           if (files.length) void takeFiles(files, "rival");
         }}
       />
-      <Bar project={project} edit={edit} onOpen={intake.pick} undo={history.undo} redo={history.redo} canUndo={history.canUndo} canRedo={history.canRedo} kept={draft.refused ? "refused" : draft.savedAt ? "yes" : null} />
+      <Bar project={project} edit={edit} onOpen={intake.pick} undo={history.undo} redo={history.redo} canUndo={history.canUndo} canRedo={history.canRedo} kept={draft.refused ? "refused" : draft.pending ? "soon" : draft.savedAt ? "yes" : null} />
       <div className="work">
         <Stage
           scene={scene}

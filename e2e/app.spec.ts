@@ -533,8 +533,8 @@ test.describe("the editor", () => {
     await page.getByRole("textbox", { name: "Title" }).fill("Before breakfast");
     await page.getByRole("radio", { name: "1:1, square" }).check();
     await page.getByRole("combobox", { name: "Size" }).selectOption("1440p");
+    // It says so only once it is true.
     await expect(page.getByText("Kept in this browser")).toBeVisible();
-    await page.waitForTimeout(900);
     await page.reload();
     await rested(page);
     await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
@@ -549,6 +549,34 @@ test.describe("the editor", () => {
     await expect(page.locator(".bar-name strong")).toHaveText("Sample trail", { timeout: 20_000 });
     await page.getByRole("button", { name: "Back to it" }).click();
     await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
+  });
+
+  test("keeps the work of a second tab apart, and offers it", async ({ page, context }) => {
+    const problems = watch(page);
+    const title = (one: Page) => one.getByRole("textbox", { name: "Title" });
+    const other = await context.newPage();
+    for (const one of [page, other]) {
+      await editor(one);
+      await tab(one, "Text").click();
+    }
+    for (const [one, text] of [
+      [page, "The first tab"],
+      [other, "The second tab"],
+    ] as const) {
+      await title(one).fill(text);
+      await expect(one.getByText("Kept in this browser")).toBeVisible();
+    }
+    await page.reload();
+    await rested(page);
+    await tab(page, "Text").click();
+    await expect(title(page)).toHaveValue("The second tab");
+    await shoot(page, "app-two-tabs");
+    await page.getByRole("button", { name: "Show the other one" }).click();
+    await expect(title(page)).toHaveValue("The first tab");
+    await rested(page);
+    await page.getByRole("button", { name: "Switch back" }).click();
+    await expect(title(page)).toHaveValue("The second tab");
+    expect(problems).toEqual([]);
   });
 
   test("can be used with the keyboard alone", async ({ page }) => {
@@ -676,8 +704,8 @@ test.describe("the other pages", () => {
     await editor(page);
     await open(page, gpx(hill()));
     await rested(page);
+    // It says so only once it is true.
     await expect(page.getByText("Kept in this browser")).toBeVisible();
-    await page.waitForTimeout(900);
     await page.goto("/privacy/");
     const work = page.locator(".kept-here strong");
     await expect(work).toHaveText("over-the-hill");

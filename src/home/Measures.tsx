@@ -33,7 +33,7 @@ export function Measures() {
     ({ width, height, dpr }) => {
       if (!land) return null;
       const small = width / dpr < 700;
-      const [side, above, below] = small ? [24, 44, 34] : [90, 62, 46];
+      const [side, above, below] = small ? [24, 64, 30] : [90, 62, 46];
       return { scene, tick: { ...quiet, metres: route.length }, as: { box: { x: side * dpr, y: above * dpr, width: width - side * 2 * dpr, height: height - (above + below) * dpr }, unit: (small ? 0.68 : 0.95) * dpr }, focus, marker: false };
     },
     { active: near },

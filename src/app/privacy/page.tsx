@@ -19,7 +19,7 @@ export default function Page() {
             <dl className="facts-kept">
               <div>
                 <dt>The last route in the editor</dt>
-                <dd>It is kept complete, also the part that is hidden in the video, together with your settings and smaller copies of your photos. That is how the editor can open where you left it. It never leaves this browser.</dd>
+                <dd>It is kept complete, also the part that is hidden in the video, together with your settings and smaller copies of your photos. That is how the editor can open where you left it. If you worked in two tabs, both versions are kept, and the button above clears both. Nothing of it leaves this browser.</dd>
               </div>
               <div>
                 <dt>Language and colours</dt>
