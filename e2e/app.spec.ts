@@ -468,6 +468,21 @@ test.describe("the editor", () => {
     await expect(list).toHaveCount(3);
     await expect(list.nth(0).getByRole("textbox", { name: "Caption" })).toHaveValue("Wet feet");
     await expect(length).toHaveValue("12");
+    // And tomorrow all of it is still there: the pictures themselves, their words and their places.
+    const held = () => list.getByRole("spinbutton").evaluateAll((fields: HTMLInputElement[]) => fields.map((field) => field.value));
+    const before = await held();
+    await expect(page.getByText("Kept in this browser")).toBeVisible();
+    await page.reload();
+    await rested(page);
+    await expect(page.getByText(/^With 3 photos it runs for/)).toBeVisible();
+    await tab(page, "Photos").click();
+    await expect(list).toHaveCount(3);
+    await expect(list.nth(0).getByRole("textbox", { name: "Caption" })).toHaveValue("Wet feet");
+    expect(await held()).toEqual(before);
+    const colours = await list.locator("canvas").evaluateAll((all: HTMLCanvasElement[]) => all.map((one) => [...(one.getContext("2d")?.getImageData(one.width / 2, Math.round(one.height * 0.92), 1, 1).data ?? [])].slice(0, 3)));
+    for (const [index, wanted] of [[0x7a, 0x5c, 0x3e], [0x3e, 0x7a, 0x5c], [0x5c, 0x3e, 0x7a]].entries()) {
+      for (const [channel, value] of wanted.entries()) expect(Math.abs(colours[index][channel] - value)).toBeLessThan(14);
+    }
     expect(problems).toEqual([]);
   });
 
@@ -593,6 +608,7 @@ test.describe("the editor", () => {
     await rested(page);
     await tab(page, "Text").click();
     await expect(title(page)).toHaveValue("The second tab");
+    await expect(page.getByText("With 3 photos it runs for 0:27.")).toBeVisible();
     await shoot(page, "app-two-tabs");
     await page.getByRole("button", { name: "Show the other one" }).click();
     await expect(title(page)).toHaveValue("The first tab");

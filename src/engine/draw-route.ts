@@ -189,7 +189,8 @@ const edge = 31;
  * once for the whole film, because names that hop from side to side are worse
  * than a tight spot. A name on the route can still be read, one letter under a
  * photo spoils it: no number of crossings weighs as much as a photo. The longest
- * names fit into the fewest places, so they choose first.
+ * names fit into the fewest places, so they choose first. Only the map as it is
+ * seen whole counts: from close by, the route can still run through a name.
  */
 export function placeNames(surface: Surface, scene: Scene, view: View, lettering: Lettering, avoid: readonly Box[], strict = false, before: readonly (Side | null)[] = []): (Side | null)[] {
   const { unit } = lettering;

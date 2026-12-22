@@ -78,7 +78,7 @@ function deepest(surface: Surface, scene: Scene, { layout, whole, sides }: Pick<
 }
 
 describe("names of places", () => {
-  it("never have the route running through their letters", () => {
+  it("never have the route running through their letters where the map is seen whole", () => {
     const title = { title: "The ridge loop", note: "Trail run" };
     for (const [width, height] of [[1920, 1080], [1080, 1080], [1080, 1350], [1080, 1920]]) {
       const scene = makeScene({ route, land, look: { ...startLook, camera: "whole" }, signs, words, ...title });
