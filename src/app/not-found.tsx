@@ -1,19 +1,12 @@
-import { Launch } from "./pages";
 export const metadata = {
   title: { absolute: "Page not found · RouteReel" },
   robots: { index: false },
 };
 export default function NotFound() {
   return (
-    <section className="site-article">
-      <span className="eyebrow">404</span>
+    <section>
       <h1>Page not found</h1>
-      <div className="site-links">
-        <Launch />
-        <a href="/" className="btn">
-          Home
-        </a>
-      </div>
+      <a href="/">Home</a>
     </section>
   );
 }

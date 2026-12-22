@@ -1,0 +1,176 @@
+/* The elevation profile as a ridge to walk along. */
+.ridge {
+  --at: 0%;
+  --up: 0px;
+  position: relative;
+  height: var(--tall, 150px);
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  direction: ltr;
+}
+.ridge:active {
+  cursor: grabbing;
+}
+.ridge:focus-visible {
+  outline: none;
+}
+.ridge svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.ridge-land {
+  fill: var(--forest);
+}
+.ridge-edge,
+.ridge-walked {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.ridge-edge {
+  stroke: var(--on-forest-muted);
+  stroke-width: 1.5px;
+  opacity: 0.6;
+}
+.ridge .walked {
+  clip-path: inset(-30px calc(100% - var(--at)) -30px -30px);
+}
+.ridge-walked {
+  stroke: var(--route);
+  stroke-width: 6px;
+}
+.ridge-rim {
+  fill: none;
+  stroke: #fbfcf7;
+  stroke-width: 10px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.dark .ridge-rim {
+  stroke: #12221b;
+}
+.ridge-dot {
+  position: absolute;
+  z-index: 2;
+  left: var(--at);
+  bottom: var(--up);
+  width: 28px;
+  height: 28px;
+  translate: -50% 50%;
+  border-radius: 50%;
+  border: 6px solid #fbfcf7;
+  background: var(--route);
+  box-shadow: 0 0 0 1.5px var(--forest);
+}
+.ridge:focus-visible .ridge-dot {
+  outline: 3px solid var(--on-forest);
+  outline-offset: 4px;
+  box-shadow:
+    0 0 0 1.5px var(--forest),
+    0 0 0 12px var(--route);
+}
+
+/* The signpost: a post on the ridge, with boards that point the way. */
+.sign {
+  position: absolute;
+  z-index: 1;
+  left: var(--at);
+  bottom: var(--up);
+  width: 0;
+}
+.sign-post {
+  position: absolute;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  height: 172px;
+  background: var(--forest);
+  box-shadow: 0 0 0 1.5px var(--paper);
+}
+.sign-boards {
+  position: absolute;
+  bottom: 52px;
+  left: -14px;
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+}
+.sign-board {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-width: 122px;
+  height: 34px;
+  padding-inline: 14px 30px;
+  color: #1e3b2f;
+  font-weight: 700;
+  font-size: 19px;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sign-board::before,
+.sign-board::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%);
+}
+.sign-board::before {
+  inset: -1.5px;
+  background: var(--forest);
+}
+.sign-board::after {
+  background: linear-gradient(90deg, #fbfcf7 calc(100% - 21px), #cc3b22 0);
+}
+.dark .sign-board::before {
+  background: #0a1510;
+}
+.sign.left .sign-boards {
+  left: auto;
+  right: -14px;
+  justify-items: end;
+}
+.sign.left .sign-board {
+  padding-inline: 30px 14px;
+  justify-content: flex-end;
+}
+.sign.left .sign-board::before,
+.sign.left .sign-board::after {
+  transform: scaleX(-1);
+}
+@media (max-width: 700px) {
+  .sign-post {
+    height: 124px;
+  }
+  .sign-boards {
+    bottom: 36px;
+    gap: 4px;
+  }
+  .sign-board {
+    height: 27px;
+    min-width: 96px;
+    font-size: 15px;
+    padding-inline: 10px 24px;
+  }
+  .sign.left .sign-board {
+    padding-inline: 24px 10px;
+  }
+}
+@media (forced-colors: active) {
+  .ridge-land {
+    fill: CanvasText;
+  }
+  .ridge-dot {
+    background: Highlight;
+  }
+}

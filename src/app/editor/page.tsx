@@ -1,6 +1,10 @@
-import { pageMetadata } from "../pages";
-import Tool from "../../tool";
+import { pageMetadata } from "../product";
+
 export const metadata = pageMetadata("/editor/", "Editor");
 export default function Page() {
-  return <Tool />;
+  return (
+    <section>
+      <h1>Editor</h1>
+    </section>
+  );
 }

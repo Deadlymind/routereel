@@ -1,0 +1,188 @@
+/* The header lies on the map. */
+.site-head.over {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: min(100svh, 1080px);
+  overflow: clip;
+  background: var(--paper);
+}
+.hero-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.hero-map:active {
+  cursor: grabbing;
+}
+.hero-words {
+  position: relative;
+  z-index: 1;
+  align-self: center;
+  width: min(39vw, 620px);
+  margin-inline-start: var(--gutter);
+  padding-block: 92px 36px;
+  pointer-events: none;
+}
+.hero-words :is(a, button) {
+  pointer-events: auto;
+}
+/* Words on a map get a rim in the colour of the paper. */
+.hero-words :is(h1, p, small, .link) {
+  text-shadow:
+    0 0 3px var(--paper),
+    0 0 6px var(--paper),
+    0 0 12px var(--paper),
+    0 0 20px var(--paper);
+}
+.hero h1 {
+  font-size: clamp(42px, 6vw, 92px);
+  line-height: 0.95;
+  letter-spacing: -0.032em;
+}
+.hero-words p {
+  margin-top: 24px;
+  max-width: 33em;
+  font-size: clamp(17px, 1.32vw, 20px);
+  line-height: 1.5;
+}
+.hero-doors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 26px;
+  margin-top: 30px;
+}
+.hero-doors .link {
+  min-height: 44px;
+  font-size: 17px;
+}
+.hero-words small {
+  display: block;
+  margin-top: 14px;
+  font-size: 15px;
+  color: var(--muted);
+}
+.hero-floor {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.hero-floor :is(.ridge, button, .choice) {
+  pointer-events: auto;
+}
+.hero-view {
+  position: absolute;
+  z-index: 3;
+  bottom: 24px;
+  inset-inline-end: var(--gutter);
+}
+.hero-foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 88px;
+  padding: 10px var(--gutter) 18px;
+  background: var(--forest);
+  color: var(--on-forest);
+}
+.hero-foot p {
+  font-weight: 600;
+  line-height: 1.3;
+}
+.hero-foot .hero-name {
+  margin-inline: auto;
+  color: var(--on-forest-muted);
+  font-weight: 500;
+}
+.round {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid var(--on-forest);
+  color: var(--on-forest);
+}
+.round:hover {
+  background: var(--on-forest);
+  color: var(--forest);
+}
+.hero-foot :focus-visible {
+  outline-color: var(--on-forest);
+}
+.hero-floor .cells {
+  border-color: var(--on-forest-muted);
+  background: var(--forest);
+  color: var(--on-forest);
+}
+.hero-floor .cells label + label {
+  border-color: var(--on-forest-muted);
+}
+.hero-floor .cells label:has(:checked) {
+  background: var(--on-forest);
+  color: var(--forest);
+}
+.hero-floor .cells label:has(:focus-visible) {
+  outline-color: var(--on-forest);
+}
+
+@media (max-width: 900px) {
+  .hero {
+    min-height: max(100svh, 800px);
+  }
+  .hero-words {
+    width: auto;
+    margin-inline: 20px;
+    padding-block: 84px 0;
+    align-self: start;
+  }
+  .hero h1 {
+    font-size: clamp(40px, 11.4vw, 72px);
+  }
+  .hero-words p {
+    margin-top: 14px;
+    max-width: 36em;
+    font-size: 17px;
+    line-height: 1.42;
+  }
+  .hero-doors {
+    margin-top: 20px;
+    gap: 6px 22px;
+  }
+  .hero-words small {
+    display: none;
+  }
+  .hero-floor {
+    margin-top: 300px;
+  }
+  .hero-foot {
+    padding-inline: 20px;
+    min-height: 76px;
+  }
+  .hero-foot .hero-name {
+    display: none;
+  }
+  .hero-view {
+    inset-inline-end: 20px;
+    bottom: 16px;
+  }
+}
+@media (max-width: 480px) {
+  .hero-foot p {
+    font-size: 15px;
+    max-width: 11.5em;
+  }
+}

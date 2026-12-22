@@ -1,6 +1,10 @@
-import { pageMetadata, Privacy } from "../pages";
+import { pageMetadata } from "../product";
 
 export const metadata = pageMetadata("/privacy/", "Privacy");
 export default function Page() {
-  return <Privacy />;
+  return (
+    <section>
+      <h1>Privacy</h1>
+    </section>
+  );
 }
