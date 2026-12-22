@@ -142,7 +142,8 @@ export function Hero() {
       <canvas
         ref={canvas}
         className="hero-map"
-        aria-hidden="true"
+        role="img"
+        aria-label={t("Relief map of the sample route")}
         onPointerDown={(event) => {
           if (event.button || !scene) return;
           event.currentTarget.setPointerCapture(event.pointerId);

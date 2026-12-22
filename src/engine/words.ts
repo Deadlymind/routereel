@@ -30,7 +30,7 @@ export type Words = {
 export function wordsFor(lang: string, units: Units, tempo: Tempo): Words {
   const imperial = units === "mi";
   // Short names of imperial units are missing or unclear in some languages.
-  const unitDisplay = imperial && ["ja", "ko", "id", "pl", "ru", "uk"].includes(lang) ? "long" : lang === "ar" ? "narrow" : "short";
+  const unitDisplay: "long" | "narrow" | "short" = imperial && ["ja", "ko", "id", "pl", "ru", "uk"].includes(lang) ? "long" : lang === "ar" ? "narrow" : "short";
   const plain = new Map<number, Intl.NumberFormat>();
   const number = (value: number, digits = 0) => {
     let format = plain.get(digits);
