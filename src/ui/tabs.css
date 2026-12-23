@@ -20,6 +20,14 @@
   text-align: center;
   color: var(--muted);
 }
+/* Each tab as wide as its word outside English: "Fotoğraflar" is twice as long as "Map". */
+html:not([lang="en"]) .tabs button {
+  flex: 1 1 auto;
+  min-width: min-content;
+  padding-inline: 3px;
+  overflow-wrap: normal;
+  hyphens: manual;
+}
 .tabs button + button {
   border-inline-start: 1.5px solid var(--line);
 }

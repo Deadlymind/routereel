@@ -48,7 +48,8 @@
 [data-whole-room] {
   max-width: var(--whole-room) !important;
 }
-[data-whole-line] {
+/* Three times, because an app may have an important line height of its own for Arabic or Hindi. */
+:root [data-whole-line][data-whole-line][data-whole-line] {
   line-height: var(--whole-line) !important;
 }
 html[data-whole] :is(h1, h2, h3, h4, h1 *, h2 *, h3 *, h4 *) {
@@ -718,5 +719,9 @@ html[data-k-scrolls]:has(.k-sheet[open]) {
   .k-veil,
   .k-waiting {
     display: none;
+  }
+  /* A link for the keyboard is of no use on paper, and a fixed one would stand on every sheet. */
+  a.skip {
+    display: none !important;
   }
 }

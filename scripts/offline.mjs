@@ -71,6 +71,9 @@ const shell = [...pages.map(pageAddress), ...[...wanted].filter((name) => !isMap
 // Fonts come in one file per alphabet. The ones a page needs are in the shell;
 // the others are kept as soon as a text uses them.
 const whole = [...all.keys()].filter((name) => name.startsWith("/_next/static/") && !wanted.has(name) && !isMap(name) && !/\.(woff2?|ttf|otf)$/.test(name) && !/_(ssg|build)Manifest|_clientMiddlewareManifest/.test(name));
+// What the router asks for on the way from page to page. Without it a browser that has no connection loads the next page
+// from the start, and all that only this visit knows is lost.
+const steps = pages.map((name) => name.replace(/\.html$/, ".txt")).filter((name) => all.has(name));
 // What the tool loads by itself while it runs, such as samples, word lists and workers.
 const own = [...all.keys()].filter((name) => /^\/(samples?|data|workers?|wasm|fonts|kit)\//.test(name) && !name.startsWith("/kit/locales/"));
 
@@ -80,8 +83,8 @@ const worker = readFileSync("scripts/sw.js", "utf8")
   .replace("@@RELEASE@@", release)
   .replace("@@ENTRY@@", entry)
   .replace("/*@@SHELL@@*/", () => lines(shell))
-  .replace("/*@@WHOLE@@*/", () => lines([...whole, ...own]));
+  .replace("/*@@WHOLE@@*/", () => lines([...whole, ...steps, ...own]));
 writeFileSync(path.join(out, "sw.js"), worker);
 
 const size = (names) => (names.reduce((sum, name) => sum + (all.has(name) ? statSync(all.get(name)).size : 0), 0) / 1e6).toFixed(1);
-console.log(`offline: ${shell.length} files to open every page (${size([...wanted])} MB), ${whole.length + own.length} more for the whole app (${size([...whole, ...own])} MB)`);
+console.log(`offline: ${shell.length} files to open every page (${size([...wanted])} MB), ${whole.length + steps.length + own.length} more for the whole app (${size([...whole, ...steps, ...own])} MB)`);

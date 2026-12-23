@@ -1020,3 +1020,13 @@ body:has(.editor) .k-toast {
     outline: 1px solid CanvasText;
   }
 }
+
+/* The smallest phones: beside "Exporter la vidéo" there is no room for "0:27 1080p MP4". Screen readers still say it. */
+@media (max-width: 350px) {
+  html:not([lang="en"]) .export-facts {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}

@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { expect, type Page, test } from "@playwright/test";
-import { calm, clashes, covered, nameOf, overflow, report, routes, settle, sizes, torn, watch } from "./site";
+import { calm, clashes, covered, cut, nameOf, overflow, ownWords, report, routes, settle, sizes, torn, watch } from "./site";
 import { answer, resolveFile } from "./serve.mjs";
 
 const pages = routes().slice(0, 12);
@@ -163,17 +163,26 @@ test("shows its own words in full", async ({ page }) => {
 
 // The translations come last, so nobody has seen them on a phone yet.
 test("keeps its words in one piece in every language", async ({ page }) => {
-  test.setTimeout(460_000);
+  test.setTimeout(700_000);
   const found = new Map<string, Set<string>>();
-  const look = async () => {
+  // What is cut in English is meant to be, such as the end of a long list behind an edge.
+  const meant = new Set<string>();
+  // Words that are the same in every language, such as the name of a file: they may break.
+  const names = new Map<string, string[]>();
+  const look = async (lang = "", at = "") => {
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    return [...(await torn(page)), ...(await clashes(page)), ...(over > 0 ? [`the page is ${over} px wider than the screen`] : [])];
+    const edges = at ? await cut(page) : [];
+    if (lang === "en") for (const { mark } of edges) meant.add(`${at} ${mark}`);
+    const lost = edges.filter(({ mark }) => !meant.has(`${at} ${mark}`)).map(({ what }) => what);
+    const route = new URL(page.url()).pathname;
+    if (lang === "en" && !names.has(route)) names.set(route, await ownWords(page));
+    return [...(await torn(page, names.get(route))), ...(await clashes(page)), ...lost, ...(over > 0 ? [`the page is ${over} px wider than the screen`] : [])];
   };
   const note = (what: string, where: string) => found.set(what, (found.get(what) ?? new Set()).add(where));
   for (const route of pages) {
     await page.goto(route);
     await settle(page, 400);
-    for (const lang of ["en", "de", "nl", "fr", "es", "it", "pt", "pl", "ru", "uk", "tr", "vi", "id", "hi", "bn", "ar", "ur"]) {
+    for (const lang of ["en", "de", "nl", "fr", "es", "it", "pt", "pl", "ru", "uk", "tr", "vi", "id", "hi", "bn", "ar", "ur", "ja", "ko", "zh"]) {
       await page.evaluate((wanted) => window.dispatchEvent(new CustomEvent("loadout-select", { detail: wanted })), lang);
       const spoken = await page.waitForFunction((wanted) => document.documentElement.lang === wanted, lang, { timeout: 3000 }).then(
         () => true,
@@ -184,13 +193,14 @@ test("keeps its words in one piece in every language", async ({ page }) => {
       await calm(page);
       // Two columns that share the line on a wider phone tear words that a single column on a small one keeps whole.
       // On wider pages only the large headlines are looked at.
-      for (const width of [1440, 1024, 768, 412, 390, 360, 320]) {
+      for (const width of [1440, 1280, 1024, 768, 412, 390, 360, 320]) {
         await page.setViewportSize({ width, height: width > 520 ? 900 : 800 });
         await page.waitForTimeout(90);
+        const at = `${width} ${route}`;
         // A drawing that has not yet taken its new size is no fault: what is found has to stay.
-        if (!(await look()).length) continue;
+        if (!(await look(lang, at)).length) continue;
         await page.waitForTimeout(450);
-        for (const one of await look()) note(one, `${lang} ${width} ${route}`);
+        for (const one of await look(lang, at)) note(one, `${lang} ${width} ${route}`);
       }
     }
   }
