@@ -1,5 +1,6 @@
 "use client";
 import { Dog, FolderOpen, X } from "lucide-react";
+import { lead } from "@/engine/race";
 import { t } from "@/i18n";
 import { limits } from "../project";
 import type { Desk } from "./shared";
@@ -29,8 +30,7 @@ export function RacePanel({ project, made, edit, busy, onOpen, onDog }: Props) {
     );
   }
   const time = (seconds: number | null | undefined) => (seconds ? words.time(seconds) : "–");
-  /** Seconds the second one needs longer than the first. */
-  const gap = route?.duration && other?.duration ? other.duration - route.duration : null;
+  const gap = route?.duration && other?.duration ? lead(route, other) : null;
   return (
     <section className="part">
       <h2>Two tracks, one start</h2>
@@ -66,7 +66,7 @@ export function RacePanel({ project, made, edit, busy, onOpen, onDog }: Props) {
       {!other && <p className="hint alarm">The second track lies completely in the hidden circles, so it is not shown.</p>}
       {gap !== null ? (
         <p className="hint" data-user-content="">
-          {Math.abs(gap) < 1 ? t("Both arrive together.") : t("Ahead at the finish: {name}, by {time}.", { name: names[gap > 0 ? 0 : 1], time: words.time(Math.abs(gap)) })}
+          {gap === 0 ? t("Both arrive together.") : t("Ahead at the finish: {name}, by {time}.", { name: names[gap > 0 ? 0 : 1], time: words.time(Math.abs(gap)) })}
         </p>
       ) : (
         other && <p className="hint">One of the files has no times, so nobody can win. Both markers walk side by side.</p>

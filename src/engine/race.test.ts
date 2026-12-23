@@ -86,6 +86,15 @@ describe("a race", () => {
     const dog = prepare(sampleTrack("dog"), flat).route as Route;
     const end = standing(you, dog, you.length);
     expect(end.ahead).toBe((dog.duration ?? 0) < (you.duration ?? 0) ? 2 : 1);
-    expect(end.seconds).toBeCloseTo(Math.abs((dog.duration ?? 0) - (you.duration ?? 0)), 0);
+    expect(end.seconds).toBe(Math.abs(Math.round(dog.duration ?? 0) - Math.round(you.duration ?? 0)));
+  });
+
+  it("ends with the difference between the two times that are written down", () => {
+    // 1736.4 and 2170.5 seconds are 28:56 and 36:11. From one to the other it is 7:15, though the recordings say 434.1 seconds.
+    const [own, other] = [steady(2060, 1736.4), steady(2060, 2170.5)];
+    const { time } = wordsFor("en", "km", "pace");
+    expect([time(own.duration ?? 0), time(other.duration ?? 0)]).toEqual(["28:56", "36:11"]);
+    expect(standing(own, other, own.length)).toMatchObject({ ahead: 1, seconds: 435 });
+    expect(standing(other, own, other.length)).toMatchObject({ ahead: 2, seconds: 435 });
   });
 });

@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { type Box, onScreen } from "./camera";
 import { drawFrame, drawMap, type Prepared, prepareBare, prepareFrame, ridgeAt, ridgeLine, ridgeScale } from "./draw-frame";
+import { overlap, pinBox } from "./draw-photos";
 import { planPoster } from "./draw-poster";
 import { nameBox } from "./draw-route";
 import { projection } from "./geo";
 import { cut } from "./land";
-import { prepare, type Route } from "./route";
-import { lakeLevel, sampleMiddle, sampleStops, sampleTrack } from "./sample";
+import { metresOf, prepare, type Route } from "./route";
+import { lakeLevel, sampleMiddle, samplePhotoPoints, sampleStops, sampleTrack } from "./sample";
 import { sampleGrid } from "./sample-land";
 import { closer, makeScene, type Scene, signsFor, spotOn, startLook } from "./scene";
 import type { Surface } from "./surface";
@@ -19,6 +20,10 @@ const track = sampleTrack();
 const { route } = prepare(track, map) as { route: Route };
 const land = cut(sampleGrid(), lakeLevel, 40);
 const signs = signsFor(sampleStops(), map.flat, route, land, true);
+const photos = samplePhotoPoints.map((point) => {
+  const metres = metresOf(route, point) ?? 0;
+  return { ...spotOn(route, land, metres), metres, photo: { width: 96, height: 72, address: "data:," }, caption: "", hold: 2 };
+});
 const words = wordsFor("en", "km", "pace");
 const measure: Surface["measure"] = (text, size) => text.length * size * 0.52;
 const quiet = { metres: 0, pause: null, close: 0, finish: 0, begin: 1 };
@@ -61,7 +66,7 @@ describe("distance marks", () => {
   });
 });
 
-/** How deep the way runs into the letters of the names, in units. Below nought it stays clear of all of them. */
+/** How deep the way runs into the letters of the names, in units. Below nought it stays clear of all of them. And which lines lie under a photo. */
 function deepest(surface: Surface, scene: Scene, { layout, whole, sides }: Pick<Prepared, "layout" | "whole" | "sides">) {
   const { unit } = layout;
   const lines = signs.flatMap((sign, index): Box[] => {
@@ -74,7 +79,8 @@ function deepest(surface: Surface, scene: Scene, { layout, whole, sides }: Pick<
   });
   const way = Array.from({ length: 500 }, (_, at) => onScreen(whole, spotOn(route, land, (route.length * at) / 499)));
   const inside = way.map(([x, y]) => Math.max(...lines.map((line) => Math.min(x - line.x, line.x + line.width - x, y - line.y, line.y + line.height - y))) / unit);
-  return { lines, depth: Math.max(...inside) };
+  const pins = scene.prints.map((print) => pinBox(whole, print, unit, 0));
+  return { lines, depth: Math.max(...inside), covered: lines.filter((line) => pins.some((pin) => overlap(line, pin))) };
 }
 
 /** Every name that is drawn in one moment of the film: where, and how clearly. */
@@ -98,16 +104,20 @@ describe("names of places", () => {
   const shapes = [[1920, 1080], [1080, 1080], [1080, 1350], [1080, 1920]] as const;
 
   it("have a side of their own for the camera that follows, and there the route stays out of their letters as well", () => {
-    // Four of the twenty names of the sample were crossed by it in the film, which nobody saw on the whole map.
-    for (const [width, height] of shapes) {
-      for (const zoom of [1.2, startLook.zoom, 3, 6]) {
-        const scene = makeScene({ route, land, look: { ...startLook, zoom }, signs, words, ...title });
-        expect(scene.look.camera).toBe("follow");
-        const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
-        const { layout, whole, nearSides } = prepareFrame(surface, scene);
-        const { lines, depth } = deepest(surface, scene, { layout, whole: closer(whole, scene), sides: nearSides ?? [] });
-        expect(lines, `${width} by ${height}, ${zoom}`).toHaveLength(8);
-        expect(depth, `${width} by ${height}, ${zoom}`).toBeLessThan(5);
+    // Four of the twenty names of the sample were crossed by it in the film, which nobody saw on the whole map. With its photos eight were.
+    for (const prints of [[], photos]) {
+      for (const [width, height] of shapes) {
+        for (const zoom of [1.2, startLook.zoom, 3, 6]) {
+          const scene = makeScene({ route, land, look: { ...startLook, zoom }, signs, prints, words, ...title });
+          expect(scene.look.camera).toBe("follow");
+          const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
+          const { layout, whole, nearSides } = prepareFrame(surface, scene);
+          const { lines, depth, covered } = deepest(surface, scene, { layout, whole: closer(whole, scene), sides: nearSides ?? [] });
+          const which = `${width} by ${height}, ${zoom}, ${prints.length} photos`;
+          expect(lines, which).toHaveLength(8);
+          expect(depth, which).toBeLessThan(5);
+          expect(covered, which).toEqual([]);
+        }
       }
     }
   });
@@ -115,7 +125,7 @@ describe("names of places", () => {
   it("change that side while nobody can read them, and never stand there twice", () => {
     let moved = 0;
     for (const [width, height] of shapes) {
-      const scene = makeScene({ route, land, look: startLook, signs, words, ...title });
+      const scene = makeScene({ route, land, look: startLook, signs, prints: photos, words, ...title });
       for (const share of [0.02, 0.3, 0.47, 0.75]) {
         for (const close of [0, 0.3, 0.49, 0.5, 0.51, 0.7, 1]) {
           const { names, prepared } = namesAt(scene, width, height, share, close);
@@ -135,7 +145,7 @@ describe("names of places", () => {
   it("are gone before the profile cuts them", () => {
     let near = 0;
     for (const [width, height] of shapes) {
-      const scene = makeScene({ route, land, look: startLook, signs, words, ...title });
+      const scene = makeScene({ route, land, look: startLook, signs, prints: photos, words, ...title });
       for (let share = 0; share <= 1; share += 0.02) {
         const { names, prepared } = namesAt(scene, width, height, share, 1);
         const { margin, foot, peak, unit } = prepared.layout;
@@ -152,19 +162,16 @@ describe("names of places", () => {
   });
 
   it("never have the route running through their letters where the map is seen whole", () => {
-    for (const [width, height] of shapes) {
-      const scene = makeScene({ route, land, look: { ...startLook, camera: "whole" }, signs, words, ...title });
-      const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
-      const { lines, depth } = deepest(surface, scene, prepareFrame(surface, scene));
-      expect(lines, `${width} by ${height}`).toHaveLength(8);
-      expect(depth, `${width} by ${height}`).toBeLessThan(5);
-    }
-    for (const [width, height] of [[1000, 1414], [1414, 1000]]) {
-      const scene = makeScene({ route, land, look: startLook, signs, words, ...title });
-      const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
-      const { lines, depth } = deepest(surface, scene, planPoster(surface, scene));
-      expect(lines, `${width} by ${height}`).toHaveLength(8);
-      expect(depth, `${width} by ${height}`).toBeLessThan(5);
+    for (const prints of [[], photos]) {
+      for (const [width, height, as] of [...shapes.map(([wide, high]) => [wide, high, "film"] as const), [1000, 1414, "poster"], [1414, 1000, "poster"]] as const) {
+        const scene = makeScene({ route, land, look: { ...startLook, camera: "whole" }, signs, prints, words, ...title });
+        const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
+        const { lines, depth, covered } = deepest(surface, scene, as === "film" ? prepareFrame(surface, scene) : planPoster(surface, scene));
+        const which = `${as}, ${width} by ${height}, ${prints.length} photos`;
+        expect(lines, which).toHaveLength(8);
+        expect(depth, which).toBeLessThan(5);
+        expect(covered, which).toEqual([]);
+      }
     }
   });
 

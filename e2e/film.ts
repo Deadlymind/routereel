@@ -140,25 +140,64 @@ function readWebm(file: Buffer): Film {
 export const readFilm = (file: Buffer): Film => (file.toString("latin1", 4, 8) === "ftyp" ? readMp4(file) : readWebm(file));
 
 let laid = 0;
-/** Lays a saved file where the page can fetch it. A hundred megabytes are too much to hand over in a call. */
+/** Lays a saved file into the page and returns its address there. A hundred megabytes are too much for one answer, so it comes in parts. */
 export async function lay(page: Page, file: Buffer): Promise<string> {
+  const part = 8_000_000;
   laid += 1;
-  const address = `/laid-by-the-test-${laid}`;
-  await page.route(`**${address}`, (route) => route.fulfill({ body: file, contentType: "application/octet-stream" }));
-  return address;
+  const place = `/laid-by-the-test-${laid}`;
+  await page.route(`**${place}/*`, (route) => {
+    const from = Number(new URL(route.request().url()).pathname.split("/").at(-1)) * part;
+    return route.fulfill({ body: file.subarray(from, from + part), contentType: "application/octet-stream" });
+  });
+  return page.evaluate(
+    async ({ place, parts }) => {
+      const all: Blob[] = [];
+      for (let at = 0; at < parts; at += 1) all.push(await (await fetch(`${place}/${at}`)).blob());
+      return URL.createObjectURL(new Blob(all));
+    },
+    { place, parts: Math.ceil(file.length / part) },
+  );
 }
 
-/** Has the browser draw every picture of a saved film: how many come out, how large they are, and how many show something else than the one before. */
-export async function drawAll(page: Page, file: Buffer, { codec, setup, width, height, pictures }: Film) {
+/** From now on, notes every picture that an encoder in this page is given, as a number that changes with every pixel. */
+export const noteFrames = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const given: Promise<number>[] = [];
+    Object.assign(window, { given });
+    const { encode } = VideoEncoder.prototype;
+    VideoEncoder.prototype.encode = function (this: VideoEncoder, frame: VideoFrame, options?: VideoEncoderEncodeOptions) {
+      const twin = frame.clone();
+      const look = async () => {
+        const bytes = new Uint8Array(twin.allocationSize());
+        await twin.copyTo(bytes);
+        twin.close();
+        let sum = 0;
+        for (const four of new Uint32Array(bytes.buffer, 0, bytes.length >> 2)) sum = (Math.imul(sum, 31) + four) | 0;
+        return sum;
+      };
+      given.push(look());
+      encode.call(this, frame, options);
+    };
+  });
+export const framesGiven = (page: Page): Promise<number[]> => page.evaluate(() => Promise.all((window as unknown as { given: Promise<number>[] }).given));
+
+/**
+ * Has the browser draw every picture of a saved film: how many come out, how large they are, and how many show something
+ * else than the one before. "keep" leaves small copies of them in the page, and "compare" says how far they are from those.
+ */
+export async function drawAll(page: Page, file: Buffer, { codec, setup, width, height, pictures }: Film, role: "look" | "keep" | "compare" = "look") {
   const address = await lay(page, file);
   return page.evaluate(
-    async ({ address, codec, setup, width, height, pictures }) => {
+    async ({ address, codec, setup, width, height, pictures, role }) => {
+      const kept = ((window as unknown as { kept?: Uint8ClampedArray[] }).kept ??= []);
       const bytes = new Uint8Array(await (await fetch(address)).arrayBuffer());
       const small = new OffscreenCanvas(192, Math.round((192 * height) / width));
       const brush = small.getContext("2d", { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D;
       const sizes = new Set<string>();
       let drawn = 0;
       let moving = 0;
+      let apart = 0;
+      let most = 0;
       let before: Uint8ClampedArray | null = null;
       let problem: string | null = null;
       const decoder = new VideoDecoder({
@@ -172,6 +211,14 @@ export async function drawAll(page: Page, file: Buffer, { codec, setup, width, h
           if (before) for (let at = 0; at < data.length; at += 1) change += Math.abs(data[at] - before[at]);
           if (change / data.length > 0.01) moving += 1;
           before = data;
+          if (role === "keep") kept.push(data);
+          if (role !== "compare") return;
+          const twin = kept[drawn - 1];
+          for (let at = 0; at < data.length; at += 1) {
+            const off = twin ? Math.abs(data[at] - twin[at]) : 255;
+            apart += off / data.length / pictures.length;
+            most = Math.max(most, off);
+          }
         },
         error(why) {
           problem = why.message;
@@ -184,9 +231,9 @@ export async function drawAll(page: Page, file: Buffer, { codec, setup, width, h
         while (decoder.decodeQueueSize > 8 && !problem) await new Promise((done) => setTimeout(done, 4));
       }
       if (!problem) await decoder.flush();
-      return { problem, drawn, moving, sizes: [...sizes] };
+      return { problem, drawn, moving, sizes: [...sizes], apart, most };
     },
-    { address, codec, setup, width, height, pictures },
+    { address, codec, setup, width, height, pictures, role },
   );
 }
 

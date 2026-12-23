@@ -126,6 +126,15 @@ const stands = {
   overright: { align: "left", gap: -30, cost: 22 },
   underleft: { align: "right", gap: -30, cost: 24 },
   underright: { align: "left", gap: -30, cost: 24 },
+  // Beside the photo that is pinned above the symbol, and further off, where the photo was taken a few steps away from it.
+  asideright: { align: "left", gap: 36, cost: 26 },
+  asideleft: { align: "right", gap: 36, cost: 26 },
+  asideupright: { align: "left", gap: 36, cost: 26 },
+  asideupleft: { align: "right", gap: 36, cost: 26 },
+  farright: { align: "left", gap: 58, cost: 32 },
+  farleft: { align: "right", gap: 58, cost: 32 },
+  farupright: { align: "left", gap: 58, cost: 32 },
+  farupleft: { align: "right", gap: 58, cost: 32 },
 } as const;
 type Stand = keyof typeof stands;
 /** Water carries its name on itself. */
@@ -142,7 +151,7 @@ function cornerOf(side: Side, x: number, y: number, wide: number, tall: number, 
   const left = align === "left" ? x + off : align === "right" ? x - off - wide : x - wide / 2;
   if (/^(above|over)/.test(side)) return [left, y - 21 * unit - tall];
   if (/^(below|under)/.test(side)) return [left, y + 17 * unit];
-  if (side.startsWith("up")) return [left, y - 9 * unit - tall];
+  if (/^(aside|far)?up/.test(side)) return [left, y - 9 * unit - tall];
   return [left, side.startsWith("down") ? y + 2 * unit : y - tall / 2];
 }
 
@@ -254,7 +263,7 @@ export function placeNames(surface: Surface, scene: Scene, view: View, lettering
     if (signs[index].kind === "water") continue;
     const { x: atX, y: atY, wide, tall } = sizes[index];
     const area = wide * tall || 1;
-    const way = wayIn(ways, { x: atX - wide - 60 * unit, y: atY - tall - 60 * unit, width: (wide + 60 * unit) * 2, height: (tall + 60 * unit) * 2 }, pace * unit);
+    const way = wayIn(ways, { x: atX - wide - 70 * unit, y: atY - tall - 70 * unit, width: (wide + 70 * unit) * 2, height: (tall + 70 * unit) * 2 }, pace * unit);
     const [away, higher]: Stand[] = atX >= middle ? ["right", "upright"] : ["left", "upleft"];
     let best: Side | null = away;
     let least = Number.POSITIVE_INFINITY;

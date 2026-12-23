@@ -2,7 +2,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { editor, main, open, rested, saved, stageAtRest, tab } from "./editor";
 import { gpx, gpxOf, hill, metresBetween, pointsOf, type Spot, setOut } from "./files";
-import { drawAll, type Film, grid, lay, readFilm } from "./film";
+import { drawAll, type Film, framesGiven, grid, lay, noteFrames, readFilm } from "./film";
 import type { Sample } from "./samples";
 import { settle, shoot, watch } from "./site";
 
@@ -147,10 +147,10 @@ test("posters are the same picture on every paper, up to A2", async ({ page }) =
 
 test("numbers leave out what a recording does not tell", async ({ page }) => {
   await editor(page);
-  // Two level walks of two kilometres each. Between them lie an hour, three kilometres and four hundred metres of climbing, perhaps in a cable car.
+  // Two level walks of two kilometres each. Between them lie an hour, nine hundred metres and a climb of four hundred, perhaps in a cable car.
   const step = 50 / 111_194.93;
   const walk = (lat: number, ele: number, start: number): Spot[] => Array.from({ length: 41 }, (_, index) => ({ lat: lat + index * step, lon: 7.9, ele, time: start + index * 25, heart: 120 }));
-  const parts = [walk(46.5, 500, setOut), walk(46.545, 900, setOut + 4600)];
+  const parts = [walk(46.5, 500, setOut), walk(46.526, 900, setOut + 4600)];
   await open(page, gpxOf(parts, "Cable car", "cable-car.gpx"));
   await rested(page);
   await page.getByRole("checkbox", { name: "Hide where the route begins and ends" }).uncheck();
@@ -210,6 +210,7 @@ test("nothing in any file tells one hidden start from another", async ({ page })
     await rested(page);
     await page.getByRole("button", { name: "Move circles" }).click();
     await rested(page);
+    await noteFrames(page);
     const files = new Map<string, Buffer>();
     const keep = async (what: string, act: () => Promise<unknown>) => {
       const { name, bytes } = await saved(page, act);
@@ -228,7 +229,7 @@ test("nothing in any file tells one hidden start from another", async ({ page })
     await keep("poster", () => main(page, "Save poster").click());
     await page.getByRole("radio", { name: "SVG" }).check();
     await keep("poster", () => main(page, "Save poster").click());
-    return { preview, files };
+    return { preview, files, frames: await framesGiven(page) };
   };
 
   const [one, two] = [await takeHome(file(walk, summit)), await takeHome(file(other, home + summit))];
@@ -242,7 +243,17 @@ test("nothing in any file tells one hidden start from another", async ({ page })
     if (!bytes.equals(twin)) different.push(`${name}: ${bytes.length} and ${twin.length} bytes, from byte ${bytes.findIndex((value, at) => value !== twin[at])} on`);
     for (const secret of ["Miller", "over-the-hill"]) expect(twin.includes(secret), `${secret} in ${name}`).toBe(false);
   }
-  expect(different).toEqual([]);
+  // The encoder for H.264 does not write the same file twice. What it was given is the same, pixel by pixel, and so is what comes out, but for its own small blur.
+  expect(different.filter((one) => !one.startsWith("film: Over the hill.mp4"))).toEqual([]);
+  expect(one.frames).toHaveLength(180);
+  expect(two.frames).toEqual(one.frames);
+  const [mine, theirs] = [one, two].map(({ files }) => files.get("film: Over the hill.mp4") as Buffer);
+  await drawAll(page, mine, readFilm(mine), "keep");
+  const seen = await drawAll(page, theirs, readFilm(theirs), "compare");
+  console.log(`The pictures of the two MP4 films differ by ${seen.apart.toFixed(3)} on average and by ${seen.most} at most, of 255`);
+  expect(seen).toMatchObject({ problem: null, drawn: 90 });
+  expect(seen.apart).toBeLessThan(0.5);
+  expect(seen.most).toBeLessThan(24);
   expect(two.preview).toBe(one.preview);
   // And what is there keeps its distance.
   const kept = pointsOf((two.files.get("route: Over the hill.gpx") as Buffer).toString("utf8"));

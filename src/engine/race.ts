@@ -30,6 +30,12 @@ function arrival({ d, t, count, length, duration }: Route, share: number): numbe
   return mix(t[low - 1], t[low], run > 0 ? (wanted - d[low - 1]) / run : 1);
 }
 
+/**
+ * Seconds the second one needs longer than the first, or null when one of them has no times. It is the difference between
+ * the times as they are written beside each other: from 28:56 to 36:11 it is 7:15, whatever the parts of a second say.
+ */
+export const lead = (own: Route, other: Route): number | null => (own.duration === null || other.duration === null ? null : Math.round(other.duration) - Math.round(own.duration));
+
 /** The race at the moment when the first one has come so many metres. */
 export function standing(own: Route, other: Route, metres: number): Standing {
   const share = metres / own.length;
@@ -38,6 +44,8 @@ export function standing(own: Route, other: Route, metres: number): Standing {
   if (now === null || own.duration === null || other.duration === null) return { metres: share * other.length, ahead: 0, seconds: 0 };
   const there = metresAfter(other, now);
   const theirs = there / other.length;
+  const won = share >= 1 ? lead(own, other) : null;
+  if (won !== null) return { metres: there, ahead: won > 0 ? 1 : won < 0 ? 2 : 0, seconds: Math.abs(won) };
   const front = share > theirs ? 1 : 2;
   const seconds = front === 1 ? arrival(other, share) - now : arrival(own, theirs) - Math.min(now, other.duration);
   return seconds < 1 ? { metres: there, ahead: 0, seconds: 0 } : { metres: there, ahead: front, seconds };

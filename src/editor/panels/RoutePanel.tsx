@@ -108,14 +108,16 @@ export function RoutePanel({ project, made, edit, onOpen, onSample, onReverse, o
             </select>
           </label>
         )}
-        <dl className="facts" data-user-content="">
-          {facts.map(([name, value]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
+        {facts.length > 0 && (
+          <dl className="facts" data-user-content="">
+            {facts.map(([name, value]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
         {hide && route && <p className="hint">Only the part that is shown counts.</p>}
         <Check checked={reverse} onChange={onReverse}>
           Reverse direction
