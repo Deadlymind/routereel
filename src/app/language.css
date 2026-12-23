@@ -235,12 +235,12 @@ html:not([lang="en"]) header:has(.ld-lang) [data-slot="button"][data-size="lg"]:
   display: inline;
 }
 
-/* Words in buttons and tabs stay whole in every language: a button is as wide as its longest word, and a tab in a row has its name on one line, as in English. Names that may be cut are left out. */
+/* Words in buttons and tabs stay whole in every language: a button does not shrink below its longest word, and a tab in a row has its name on one line, as in English. Names that may be cut are left out. */
 html:not([lang="en"]) :where(
-    :is(button, .btn, [data-slot="button"], [data-slot="tabs-trigger"]):not([aria-label], .min-w-0, .truncate),
-    [data-slot="toggle-group-item"]:not([aria-label])
+    :is(button, .btn, [data-slot="button"], [data-slot="tabs-trigger"]):not([aria-label], .min-w-0, .truncate, :has(.truncate)),
+    :is([data-slot="toggle-group-item"], button.min-w-0.flex-1.whitespace-normal):not([aria-label])
   ) {
-  min-width: min-content;
+  min-width: auto;
   overflow-wrap: break-word;
 }
 html:not([lang="en"]) [data-slot="tabs-list"]:not(.grid) > [data-slot="tabs-trigger"] {
