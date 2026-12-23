@@ -300,6 +300,10 @@
 .site-policy h2 {
   margin-bottom: 8px;
 }
+/* The note about the button for the design. */
+.site-policy p + p {
+  margin-top: 10px;
+}
 .site-policy svg,
 .site-answer svg {
   color: var(--accent);
