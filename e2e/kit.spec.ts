@@ -174,6 +174,21 @@ test("keeps the language somebody picked when its words do not come", async ({ p
   expect(await page.evaluate(picked)).toBe("de");
 });
 
+test("a typeface is only stood in for where it has the letters itself", async ({ page }) => {
+  // The stand-in is Arial at the width of the typeface. For letters that will never come it is too large: see scripts/offline.mjs.
+  await page.goto("/");
+  await settle(page);
+  const wrong = await page.evaluate(() => {
+    const bare = (name: string) => name.replace(/["']/g, "");
+    const faces = [...document.fonts];
+    return faces
+      .filter((face) => bare(face.family).endsWith(" Fallback") && face.unicodeRange === "U+0-10FFFF")
+      .map((face) => bare(face.family).replace(/ Fallback$/, ""))
+      .filter((name) => faces.some((face) => bare(face.family) === name) && faces.every((face) => bare(face.family) !== name || face.unicodeRange !== "U+0-10FFFF"));
+  });
+  expect(wrong).toEqual([]);
+});
+
 test("can be installed", async ({ page }) => {
   await page.goto("/");
   const address = await page.locator('link[rel="manifest"]').getAttribute("href");

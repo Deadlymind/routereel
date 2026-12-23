@@ -9,7 +9,7 @@ import { type Page, test } from "@playwright/test";
 import { calm, covered, nameOf, overflow, report, routes, settle, sizes, torn, watch } from "./site";
 import { answer, resolveFile } from "./serve.mjs";
 
-const pages = routes().slice(0, 8);
+const pages = routes().slice(0, 12);
 /** A few words that say which element is meant. */
 const naming = `window.nameIt = (element) => {
   if (!element || element.nodeType === 3) element = element?.parentElement;
@@ -163,8 +163,13 @@ test("shows its own words in full", async ({ page }) => {
 
 // The translations come last, so nobody has seen them on a phone yet.
 test("keeps its words in one piece in every language", async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(460_000);
   const found = new Map<string, Set<string>>();
+  const look = async () => {
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    return [...(await torn(page)), ...(over > 0 ? [`the page is ${over} px wider than the screen`] : [])];
+  };
+  const note = (what: string, where: string) => found.set(what, (found.get(what) ?? new Set()).add(where));
   for (const route of pages) {
     await page.goto(route);
     await settle(page, 400);
@@ -177,13 +182,36 @@ test("keeps its words in one piece in every language", async ({ page }) => {
       // A page without the language button, such as one that is shown inside another
       if (!spoken) break;
       await calm(page);
-      for (const width of [360, 320]) {
+      // Two columns that share the line on a wider phone tear words that a single column on a small one keeps whole.
+      // On wider pages only the large headlines are looked at.
+      for (const width of [1440, 1024, 768, 412, 390, 360, 320]) {
+        await page.setViewportSize({ width, height: width > 520 ? 900 : 800 });
+        await page.waitForTimeout(90);
+        // A drawing that has not yet taken its new size is no fault: what is found has to stay.
+        if (!(await look()).length) continue;
+        await page.waitForTimeout(450);
+        for (const one of await look()) note(one, `${lang} ${width} ${route}`);
+      }
+    }
+  }
+  // Without animations sizes must be right at once, too, and stay so while a window changes little by little.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const route of pages) {
+    for (const lang of ["de", "ru"]) {
+      await page.setViewportSize({ width: 320, height: 800 });
+      await page.goto(`${route}?lang=${lang}`);
+      const spoken = await page.waitForFunction((wanted) => document.documentElement.lang === wanted, lang, { timeout: 3000 }).then(
+        () => true,
+        () => false,
+      );
+      if (!spoken) break;
+      await settle(page, 400);
+      for (const width of [320, 321, 320, 330, 331]) {
         await page.setViewportSize({ width, height: 800 });
         await page.waitForTimeout(90);
-        const said = await torn(page);
-        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        if (over > 0) said.push(`the page is ${over} px wider than the screen`);
-        for (const one of said) found.set(one, (found.get(one) ?? new Set()).add(`${lang} ${width} ${route}`));
+        if (!(await look()).length) continue;
+        await page.waitForTimeout(450);
+        for (const one of await look()) note(one, `${lang} ${width} ${route} without animations`);
       }
     }
   }
@@ -191,6 +219,37 @@ test("keeps its words in one piece in every language", async ({ page }) => {
 });
 
 // A drawing that was as wide as the window must not hold the page open after the window has become narrower.
+// German "Rate" stands for "Payment", and "Rate" is an English text of the same page, too: "Zins". Once "Payment" read "Zins".
+// Here every translation has such a second one, so that any text that is translated twice can be seen.
+test("translates nothing twice", async ({ page }) => {
+  test.setTimeout(120_000);
+  const words: Record<string, string> = JSON.parse(readFileSync("public/locales/de.json", "utf8"));
+  const own = new Set(Object.keys(words));
+  for (const value of Object.values(words))
+    for (const part of value.split(/\|\|(?:\w+=)?/)) {
+      const text = part.replace(/\s+/g, " ").trim().replace(/^\{\w+\} | \{\w+\}$/g, "");
+      if (text && !own.has(text)) words[text] = `‼ ${text}`;
+    }
+  await page.route("**/locales/de.json*", (route) => route.fulfill({ json: words }));
+  const found = new Set<string>();
+  for (const route of pages) {
+    await page.goto(`${route}?lang=de`);
+    await settle(page, 400);
+    const seen = await page.evaluate(() => {
+      const list: string[] = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node instanceof Element) {
+          for (const { name, value } of node.attributes) if (value.includes("‼ ")) list.push(`${name} “${value.slice(0, 60)}”`);
+        } else if (node.nodeValue?.includes("‼ ")) list.push(`“${node.nodeValue.trim().slice(0, 60)}”`);
+      }
+      return list;
+    });
+    for (const one of seen) found.add(`${route}: ${one.replaceAll("‼ ", "")}`);
+  }
+  report("care-twice", [...found]);
+});
+
 test("fits the screen after a phone was turned", async ({ page }) => {
   test.setTimeout(240_000);
   const found: string[] = [];
