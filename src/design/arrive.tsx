@@ -26,7 +26,7 @@ export const showChange = "@view-transition{navigation:auto;types:design}";
 const settle = `(function(here,keeps,links){try{
 var a=new URL(location.href),asked=a.searchParams.get("look"),isNew=here==="new",chosen=function(){return/loadout-look=new/.test(document.cookie)};
 if(!isNew&&links&&new RegExp(links).test(a.search+a.hash)){if(!asked){a.searchParams.set("look","new");location.replace(a.href);return}a.search="?look=classic";a.hash=""}
-if(!isNew&&links)addEventListener("hashchange",function(){var u=new URL(location.href);if(new RegExp(links).test(u.search+u.hash)){u.searchParams.set("look","new");location.replace(u.href)}});
+if(!isNew&&links)addEventListener("hashchange",function(e){var u=new URL(e.newURL||location.href);if(new RegExp(links).test(u.search+u.hash)){u.searchParams.set("look","new");location.replace(u.href)}});
 if(asked){
 if((asked.indexOf("new")===0)!==isNew&&a.pathname!=="/"){a.pathname=a.pathname.replace(/[^/]+\\/?$/,"");location.replace(a.href);return}
 a.searchParams.delete("look");history.replaceState(history.state,"",a);
