@@ -225,3 +225,10 @@ html[lang] .site-head nav.site-nav a:not([aria-label]) {
     height: 27px;
   }
 }
+
+/* The longest names of the pages stay whole on the smallest phones. */
+@media (max-width: 420px) {
+  html:not([lang="en"]) :is(.menu-list a, .menu-sheet .ld-design-row) {
+    font-size: 19.5px;
+  }
+}

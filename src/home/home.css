@@ -567,3 +567,17 @@
     height: 27px;
   }
 }
+
+/* On phones the hint stands above its buttons in other languages, because beside them it had room for three letters. */
+@media (max-width: 400px) {
+  html:not([lang="en"]) .hero-foot {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 6px;
+  }
+  html:not([lang="en"]) .hero-foot p {
+    flex: 1 0 100%;
+    order: -1;
+    margin: 0;
+  }
+}
