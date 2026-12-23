@@ -87,5 +87,14 @@ it("bounds long previews while keeping exact distance, ascent and endpoints", ()
   expect(path.line.length).toBeLessThanOrEqual(3201);
   expect(path.line.at(-1)?.d).toBe(path.total);
   expect(path.total).toBeCloseTo(111195, 0);
-  expect(path.climb).toBe(5000);
+  // A height that wobbles by one metre is no climb. All these little steps used to add up to 5,000 metres.
+  expect(path.climb).toBe(0);
+});
+
+it("counts a real climb once, whatever wobbles on top of it", () => {
+  const points = Array.from({ length: 1001 }, (_, i) => ({ lat: 0, lon: i / 1000, ele: i / 10 + (i % 2) }));
+  // From 0 up to 100, or 100.9 with the last wobble. The little steps alone would add up to 550.
+  expect(project(points).climb).toBeCloseTo(100.9, 5);
+  // A piece without heights does not join what lies on both sides of it.
+  expect(project([{ lat: 0, lon: 0, ele: 10 }, { lat: 0, lon: 1 }, { lat: 0, lon: 2, ele: 500 }]).climb).toBe(0);
 });

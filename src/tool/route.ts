@@ -119,6 +119,27 @@ export function parseRoute(input: string): GeoPoint[] {
   return segments[largestSegment(segments)];
 }
 
+/** Metres climbed. The height of a GPS device wobbles by a metre or two: a rise counts once it is more than that. */
+export function climbed(heights: readonly number[], starts: ReadonlySet<number>, doubt = 3): number {
+  let total = 0,
+    low = heights[0],
+    high = heights[0];
+  const close = () => {
+    if (high - low >= doubt) total += high - low;
+  };
+  for (const [at, height] of heights.entries()) {
+    const fresh = starts.has(at);
+    if (!fresh && height > high) high = height;
+    else if (fresh || height < high - doubt || height < low) {
+      close();
+      low = height;
+      high = height;
+    }
+  }
+  if (heights.length) close();
+  return total;
+}
+
 export function project(points: GeoPoint[]) {
   if (points.length < 2 || points.length > 250000)
     throw new ToolError("Choose a track with 2 to 250,000 points.");
@@ -136,7 +157,6 @@ export function project(points: GeoPoint[]) {
   const first = points[0];
   let x = 0,
     total = 0,
-    climb = 0,
     west = 0,
     north = 0,
     east = 0,
@@ -149,13 +169,16 @@ export function project(points: GeoPoint[]) {
   );
   const step = Math.ceil(points.length / 3200);
   const line = [];
+  const heights: number[] = [];
+  const starts = new Set<number>();
   for (const [i, p] of points.entries()) {
     const q = points[Math.max(0, i - 1)];
     x += wrap(p.lon - q.lon) * scale;
     const y = first.lat - p.lat;
     total += distance(q, p);
     if (p.ele !== undefined) {
-      if (q.ele !== undefined) climb += Math.max(0, p.ele - q.ele);
+      if (q.ele === undefined) starts.add(heights.length);
+      heights.push(p.ele);
       low = Math.min(low, p.ele);
       high = Math.max(high, p.ele);
     }
@@ -170,7 +193,7 @@ export function project(points: GeoPoint[]) {
   return {
     line,
     total,
-    climb,
+    climb: climbed(heights, starts),
     west,
     east,
     north,
