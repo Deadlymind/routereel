@@ -3,7 +3,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { button, listen, open, press, shows, stored } from "./both/steps";
 import { choose, rested, tab } from "./editor";
-import { gpx, hill, photo } from "./files";
+import { gpx, hill, photo, setOut } from "./files";
 import type { Sample } from "./samples";
 
 /** The work of the new design as this browser keeps it, letter by letter: every point of the route, and photos with their type and size. */
@@ -120,5 +120,16 @@ test("both designs find the same length and the same heights in a recording", as
   // Worked out by hand: 400 points north-east, up from 640 m to 1,160 m and down again.
   await expect.poll(async () => numbers(await facts())).toEqual([7.44, 520, 1160, 400]);
   expect(numbers(classic)).toEqual([7.44, 520, 1160, 400]);
+  expect(faults).toEqual([]);
+});
+
+test("a height that wobbles is no climb in the classic design", async ({ page }) => {
+  const faults = listen(page);
+  // Ten kilometres along a lake. The device swings by a metre or two, which used to add up to more than a kilometre of climbing.
+  const lake = Array.from({ length: 1000 }, (_, at) => ({ lat: 46.5, lon: 7.9 + at * 0.00013, ele: 500 + [0, 1.4, -0.6, 1.1, -1.2][at % 5], time: setOut + at * 8 }));
+  await open(page, "/editor/", "classic");
+  await file(page, gpx(lake, "Along the lake", "along-the-lake.gpx"));
+  await expect(page.locator(".cut-timeline strong")).toHaveText("along-the-lake.gpx");
+  await expect(page.locator('xpath=//span[text()="Ascent"]/following-sibling::div')).toHaveText(/^0\s?m$/);
   expect(faults).toEqual([]);
 });
