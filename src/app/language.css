@@ -273,4 +273,12 @@ html:not([lang="en"]) :where(a[data-slot="button"]:not([aria-label])) {
   html:is([lang="ru"], [lang="uk"]) .site-article h1 {
     font-size: clamp(29px, 9.2vw, 40px);
   }
+  html:is([lang="de"], [lang="ru"], [lang="uk"]) h1.mt-2:is(.text-4xl, .text-5xl) {
+    font-size: clamp(24px, 7.9vw, 36px);
+  }
+}
+@media (max-width: 345px) {
+  html:not([lang="en"], [lang="de"], [lang="ru"], [lang="uk"]) h1.mt-2:is(.text-4xl, .text-5xl) {
+    font-size: 31px;
+  }
 }
