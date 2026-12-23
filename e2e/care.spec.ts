@@ -1,11 +1,13 @@
 // What a careful visitor would notice. These tests do not fail: they write lists,
 // which are printed after every run. Look at each entry and fix what is real.
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Page, test } from "@playwright/test";
-import { covered, nameOf, report, routes, settle, sizes, watch } from "./site";
-import { resolveFile } from "./serve.mjs";
+import { calm, covered, nameOf, overflow, report, routes, settle, sizes, torn, watch } from "./site";
+import { answer, resolveFile } from "./serve.mjs";
 
 const pages = routes().slice(0, 8);
 /** A few words that say which element is meant. */
@@ -17,9 +19,8 @@ const naming = `window.nameIt = (element) => {
   return element.tagName.toLowerCase() + mark + (words ? " “" + words + "”" : "");
 };`;
 
-// 0.1 and more counts as bad. Slower than the test machine, about like an ordinary phone.
-test("stands still while it loads", async ({ page, context }) => {
-  test.setTimeout(240_000);
+/** Notes every move of something on the page that nobody asked for. */
+async function watchJumps(page: Page): Promise<void> {
   await page.addInitScript(naming);
   await page.addInitScript(() => {
     const seen: { value: number; who: string[] }[] = [];
@@ -34,6 +35,19 @@ test("stands still while it loads", async ({ page, context }) => {
       }
     }).observe({ type: "layout-shift", buffered: true });
   });
+}
+/** All moves together, and the parts that took part in the largest one. */
+async function jumped(page: Page): Promise<{ sum: number; who: string }> {
+  const jumps = await page.evaluate(() => (window as unknown as { jumps: { value: number; who: string[] }[] }).jumps);
+  const worst = [...jumps].sort((a, b) => b.value - a.value)[0];
+  return { sum: jumps.reduce((all, one) => all + one.value, 0), who: worst?.who.join("; ") || "unknown" };
+}
+const worstFirst = (found: string[]) => found.sort((a, b) => Number.parseFloat(b) - Number.parseFloat(a));
+
+// 0.1 and more counts as bad. Slower than the test machine, about like an ordinary phone.
+test("stands still while it loads", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await watchJumps(page);
   const line = await context.newCDPSession(page);
   await line.send("Network.enable");
   await line.send("Network.emulateNetworkConditions", { offline: false, latency: 60, downloadThroughput: 1_100_000, uploadThroughput: 400_000 });
@@ -44,13 +58,57 @@ test("stands still while it loads", async ({ page, context }) => {
     for (const route of pages) {
       await page.goto(route);
       await settle(page, 1200);
-      const jumps = await page.evaluate(() => (window as unknown as { jumps: { value: number; who: string[] }[] }).jumps);
-      const sum = jumps.reduce((all, one) => all + one.value, 0);
-      const worst = [...jumps].sort((a, b) => b.value - a.value)[0];
-      if (sum >= 0.05) found.push(`${sum.toFixed(2)} ${size} ${route}: ${worst?.who.join("; ") || "unknown"}`);
+      const { sum, who } = await jumped(page);
+      if (sum >= 0.05) found.push(`${sum.toFixed(2)} ${size} ${route}: ${who}`);
     }
   }
-  report("care-jumps", found.sort((a, b) => Number.parseFloat(b) - Number.parseFloat(a)));
+  report("care-jumps", worstFirst(found));
+});
+
+/** Where a page is torn: right before its main part, and before the next block after each quarter of it. */
+function tears(html: string): number[] {
+  const start = html.indexOf("<main");
+  const end = html.lastIndexOf("</main>");
+  if (start < 0 || end < start) return [];
+  const blocks = [...html.slice(start, end).matchAll(/<(?:section|article|aside|form|fieldset|figure|table|ul|ol|div)\b/g)].map((one) => start + one.index);
+  return [...new Set([0, 1, 2, 3].flatMap((quarter) => blocks.find((at) => at >= start + ((end - start) * quarter) / 4) ?? []))];
+}
+
+// On a slow line a page comes in pieces, and the browser shows what it has. What is there then stays where it is.
+test("stands still while it arrives in pieces", async ({ page }) => {
+  test.setTimeout(240_000);
+  const pause = (time: number) => new Promise((done) => setTimeout(done, time));
+  const slow = createServer(async (request, response) => {
+    const route = pages.find((one) => one === new URL(request.url ?? "/", "http://localhost").pathname);
+    const file = route && resolveFile("out", route);
+    if (!file) return answer("out", request, response);
+    const html = readFileSync(file);
+    // One letter for each byte, so that places in the text are places in the file.
+    const cuts = tears(html.toString("latin1"));
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    for (const [index, cut] of [...cuts, html.length].entries()) {
+      response.write(html.subarray(cuts[index - 1] ?? 0, cut));
+      // The first piece waits for the styles, the others only have to be drawn.
+      await pause(index ? 250 : 700);
+    }
+    response.end();
+  });
+  await new Promise<void>((done) => slow.listen(0, "127.0.0.1", done));
+  const { port } = slow.address() as AddressInfo;
+  await watchJumps(page);
+  const found: string[] = [];
+  for (const size of ["phone", "desktop"] as const) {
+    await page.setViewportSize(sizes[size]);
+    for (const route of pages) {
+      await page.goto(`http://127.0.0.1:${port}${route}`);
+      await settle(page, 600);
+      const { sum, who } = await jumped(page);
+      if (sum >= 0.1) found.push(`${sum.toFixed(2)} ${size} ${route}: ${who}`);
+    }
+  }
+  slow.closeAllConnections();
+  slow.close();
+  report("care-pieces", worstFirst(found));
 });
 
 // German is the longest language, so what fits there fits everywhere.
@@ -103,6 +161,56 @@ test("shows its own words in full", async ({ page }) => {
   report("care-words", [...found].map(([what, where]) => `${where}: ${what}`));
 });
 
+// The translations come last, so nobody has seen them on a phone yet.
+test("keeps its words in one piece in every language", async ({ page }) => {
+  test.setTimeout(240_000);
+  const found = new Map<string, Set<string>>();
+  for (const route of pages) {
+    await page.goto(route);
+    await settle(page, 400);
+    for (const lang of ["en", "de", "nl", "fr", "es", "it", "pt", "pl", "ru", "uk", "tr", "vi", "id", "hi", "bn", "ar", "ur"]) {
+      await page.evaluate((wanted) => window.dispatchEvent(new CustomEvent("loadout-select", { detail: wanted })), lang);
+      const spoken = await page.waitForFunction((wanted) => document.documentElement.lang === wanted, lang, { timeout: 3000 }).then(
+        () => true,
+        () => false,
+      );
+      // A page without the language button, such as one that is shown inside another
+      if (!spoken) break;
+      await calm(page);
+      for (const width of [360, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.waitForTimeout(90);
+        const said = await torn(page);
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (over > 0) said.push(`the page is ${over} px wider than the screen`);
+        for (const one of said) found.set(one, (found.get(one) ?? new Set()).add(`${lang} ${width} ${route}`));
+      }
+    }
+  }
+  report("care-torn", [...found].map(([what, where]) => `${[...where][0]}: ${what}${where.size > 1 ? ` and ${where.size - 1} more` : ""}`));
+});
+
+// A drawing that was as wide as the window must not hold the page open after the window has become narrower.
+test("fits the screen after a phone was turned", async ({ page }) => {
+  test.setTimeout(240_000);
+  const found: string[] = [];
+  for (const route of pages) {
+    for (const [wide, high] of [
+      [844, 390],
+      [1180, 820],
+    ]) {
+      await page.setViewportSize({ width: wide, height: high });
+      await page.goto(route);
+      await settle(page, 700);
+      await page.setViewportSize({ width: high, height: wide });
+      await page.waitForTimeout(500);
+      const wider = await overflow(page);
+      if (wider.length) found.push(`${route} turned from ${wide} to ${high} px: ${wider.slice(0, 3).join(", ")}`);
+    }
+  }
+  report("care-turn", found);
+});
+
 test("lets everything be pressed", async ({ page }) => {
   test.setTimeout(240_000);
   const found = new Map<string, string>();
@@ -128,6 +236,24 @@ test("opens on a Mac without an error", async ({ page }) => {
     for (const problem of problems.splice(0)) found.add(`${route}: ${problem}`);
   }
   report("care-mac", [...found]);
+});
+
+// They are also built in English. What another language of the browser changes, such as the comma in 1,5, has to come later, too.
+test("opens in a browser of another language without an error", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const found = new Set<string>();
+  for (const locale of ["de-DE", "ar-EG", "bn-BD"]) {
+    const context = await browser.newContext({ locale });
+    const page = await context.newPage();
+    const problems = watch(page);
+    for (const route of pages) {
+      await page.goto(route);
+      await settle(page, 300);
+      for (const problem of problems.splice(0)) found.add(`${locale} ${route}: ${problem}`);
+    }
+    await context.close();
+  }
+  report("care-wake", [...found]);
 });
 
 /** The app's own pages that can be reached from the header right now, open menus included. */
@@ -161,7 +287,7 @@ test("offers its pages on a phone too", async ({ page }) => {
   const [first] = narrow;
   if (first) {
     const link = page.locator("header, :popover-open, dialog[open], [role=menu]").locator(`a[href^='${first}']:visible`).last();
-    const opened = link.click({ timeout: 5000 }).then(() => page.waitForURL(`**${first}`, { timeout: 8000 }));
+    const opened = link.click({ timeout: 5000 }).then(() => page.waitForURL((address) => address.pathname === first, { timeout: 8000 }));
     await opened.catch(() => found.push(`${first} did not open from the menu`));
   }
   report("care-pages", found);
@@ -201,7 +327,11 @@ test("fields leave alone what is typed", async ({ page }) => {
   await page.addInitScript(naming);
   await page.setViewportSize(sizes.desktop);
   const found: string[] = [];
-  const read = (text: string) => Number.parseFloat(text.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".").replace("−", "-"));
+  // A field for a time may answer 12 with 0:12.000.
+  const read = (text: string) => {
+    const bare = text.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".").replace("−", "-");
+    return /^-?\d+(:\d\d)+(\.\d+)?$/.test(bare) ? bare.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) : Number.parseFloat(bare);
+  };
   for (const route of pages) {
     await page.goto(route);
     await settle(page, 600);

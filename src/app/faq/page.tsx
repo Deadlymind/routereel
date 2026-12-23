@@ -24,7 +24,7 @@ const groups: readonly { readonly title: string; readonly questions: readonly Qu
       },
       {
         ask: "My watch shows other numbers. Who is right?",
-        answer: ["Usually both. RouteReel measures from point to point, leaves out the hidden start and finish, and ignores ups and downs of less than three metres, because satellites are bad at heights. Watches also count steps, wheel turns and air pressure."],
+        answer: ["Usually both. RouteReel measures from point to point, leaves out the hidden start and finish, and ignores ups and downs of less than three metres, because satellites are bad at heights. Watches also count steps, wheel turns and air pressure.", "A rest counts as time, because the recording runs on. Where the recording itself has a break, neither the time nor the way across it counts."],
       },
     ],
   },

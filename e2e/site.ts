@@ -66,6 +66,30 @@ export async function settle(page: Page, extra = 250): Promise<void> {
   await page.waitForTimeout(extra);
 }
 
+/** Waits until the words on the page have stopped changing and their typeface is there, for instance after another language was chosen. */
+export async function calm(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const end = () => {
+          watcher.disconnect();
+          done();
+        };
+        let timer = setTimeout(end, 120);
+        const watcher = new MutationObserver(() => {
+          clearTimeout(timer);
+          timer = setTimeout(end, 120);
+        });
+        watcher.observe(document.body, { subtree: true, childList: true, characterData: true });
+        setTimeout(end, 1000);
+      }).then(async () => {
+        // The letters of another script are only fetched when the first of them is drawn.
+        document.body.getBoundingClientRect();
+        await document.fonts.ready;
+      }),
+  );
+}
+
 /**
  * Buttons, links and fields that something else lies over, so that a click there does nothing.
  * Often it is a layer nobody sees. Each one is scrolled to the middle first, as a person would do.
@@ -142,6 +166,44 @@ export async function overflow(page: Page): Promise<string[]> {
       if (guilty.length === 6) break;
     }
     return guilty.length ? guilty : [`page is ${document.documentElement.scrollWidth} wide in ${room}`];
+  });
+}
+
+/**
+ * Words on buttons, links, tabs, labels and small headings that are torn in two, because a longer language needs more
+ * room than English. The browser of these tests has not learned to hyphenate, others set a hyphen there: fine in a
+ * large headline, which is left out here, but not on a button. Japanese and Chinese may break between signs.
+ */
+export async function torn(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const found = new Set<string>();
+    const controls = "h1, h2, h3, h4, button, a, label, summary, legend, th, dt, [role=button], [role=tab], [role=menuitem], [role=option], [role=radio], [role=switch]";
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let text = walk.nextNode() as Text | null; text; text = walk.nextNode() as Text | null) {
+      const holder = text.parentElement;
+      const control = holder?.closest<HTMLElement>(controls);
+      if (!holder || !control || !text.data.trim() || holder.closest("code, pre, kbd, svg, script, style, textarea, .ld-lang")) continue;
+      if (!holder.checkVisibility({ opacityProperty: true, visibilityProperty: true } as CheckVisibilityOptions)) continue;
+      // Words for screen readers only stand in a box of one pixel.
+      const box = holder.getBoundingClientRect();
+      if (getComputedStyle(holder).display !== "inline" && (box.width <= 2 || box.height <= 2)) continue;
+      if (control.matches("h1, h2, h3, h4") && Number.parseFloat(getComputedStyle(holder).fontSize) > 20) continue;
+      const own = holder.closest("[data-user-content], [translate=no]:not(html)");
+      for (const word of text.data.matchAll(/[\p{L}\p{M}\p{N}]{2,}/gu)) {
+        // Names of files and the like may break anywhere, a number may not.
+        if (/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(word[0]) || (own && !/^\p{N}+$/u.test(word[0]))) continue;
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        const boxes = [...range.getClientRects()].filter((box) => box.width > 0);
+        const tops = boxes.map((box) => box.top);
+        if (boxes.length > 1 && Math.max(...tops) - Math.min(...tops) > 0.6 * boxes[0].height) {
+          const all = (control.innerText || "").replace(/\s+/g, " ").trim();
+          found.add(all.length > word[0].length + 2 ? `“${word[0]}” in “${all.slice(0, 40)}”` : `“${word[0]}”`);
+        }
+      }
+    }
+    return [...found];
   });
 }
 

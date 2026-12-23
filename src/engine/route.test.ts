@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { projection } from "./geo";
+import { meanOf } from "./draw-frame";
+import { distance, middleOf, projection } from "./geo";
+import { writeGpx } from "./gpx";
 import { climbed, endsOf, isHidden, metresOf, momentAt, nearby, nearest, outside, pointAt, prepare, traceOf, zonesFor } from "./route";
 import { sampleMiddle, sampleTrack } from "./sample";
 import { type Track, TrackBuilder } from "./track";
@@ -80,6 +82,65 @@ describe("measuring", () => {
   });
 });
 
+describe("a break in the recording", () => {
+  type Step = [lat: number, lon: number, ele: number, time: number, heart?: number];
+  /** A level way to the east with one point every ten metres. */
+  const level = (from: number, count: number, ele: number, start: number, seconds: number) => Array.from({ length: count }, (_, at): Step => [0, (from + at * 10) / 111_195, ele, start + at * seconds]);
+  const broken = (...pieces: readonly (readonly Step[])[]): Track => {
+    const track = new TrackBuilder("Test");
+    for (const piece of pieces) {
+      track.pause();
+      for (const step of piece) track.add(...step);
+    }
+    const built = track.build();
+    if (!built) throw new Error("No track");
+    expect(built.pieces).toHaveLength(pieces.length);
+    return built;
+  };
+
+  it("is neither climbed nor steep, whatever lies between its two sides", () => {
+    // Level in the valley, up with a cable car, and level again: this used to be a climb of 1,475 metres at 1,500 percent.
+    const lift = broken(level(0, 200, 500, 0, 8), level(3500, 200, 2000, 5000, 8));
+    const tunnel = broken(level(0, 200, 500, 0, 8), level(2200, 200, 560, 5000, 8));
+    for (const track of [lift, tunnel]) {
+      for (const reverse of [false, true]) {
+        const route = routeOf(track, { reverse });
+        expect(route.ascent).toBe(0);
+        expect(route.descent).toBe(0);
+        expect(Math.max(...Array.from(route.slope ?? [1], Math.abs))).toBe(0);
+        expect(route.length).toBeCloseTo(3980, 0);
+        expect(route.duration).toBe(3184);
+      }
+    }
+  });
+
+  it("does not mix the speed before it with the speed after it", () => {
+    const { speed, starts } = routeOf(broken(level(0, 100, 500, 0, 4), level(1000, 100, 500, 5000, 20)));
+    expect(starts).toEqual([0, 100]);
+    speed?.forEach((now, at) => {
+      expect(now, `point ${at}`).toBeCloseTo(at < 100 ? 2.5 : 0.5, 2);
+    });
+  });
+
+  it("lets every side fill its own holes", () => {
+    const valley = level(0, 100, 500, 0, 8).map((step, at): Step => (at > 80 ? [step[0], step[1], Number.NaN, step[3]] : step));
+    const { z } = routeOf(broken(valley, level(3500, 150, 2000, 5000, 8)));
+    expect([z?.[99], z?.[100]]).toEqual([500, 2000]);
+  });
+});
+
+it("counts the mean pulse by seconds, as a watch does, and by metres only where nobody took the time", () => {
+  // A kilometre up in twenty minutes at 170, and one down in five at 110.
+  const walk = (timed: boolean) => {
+    const track = new TrackBuilder("Test");
+    for (let at = 0; at <= 200; at += 1) track.add(0, (at * 10) / 111_195, 500, timed ? (at <= 100 ? at * 12 : 1200 + (at - 100) * 3) : undefined, at <= 100 ? 170 : 110);
+    return routeOf(track.build() as Track);
+  };
+  const [timed, untimed] = [walk(true), walk(false)];
+  expect(meanOf(timed, timed.heart)).toBeCloseTo((170 * 1200 + 110 * 300) / 1500, 0);
+  expect(meanOf(untimed, untimed.heart)).toBeCloseTo(140, 0);
+});
+
 describe("private start and finish", () => {
   const track = sampleTrack();
   const map = projection(sampleMiddle);
@@ -135,6 +196,38 @@ describe("private start and finish", () => {
     expect(route?.d[0]).toBe(0);
     expect(route?.t?.[0]).toBe(0);
     expect(route?.low).toBeGreaterThan(104);
+  });
+
+  it("saves the same file for two recordings that differ only in what is hidden", () => {
+    // Between 600 and 900 metres the device knew neither height nor pulse. What it said at home must not fill that hole.
+    const walk = (height: number, beats: number, rest: number) => {
+      const built = new TrackBuilder("Test");
+      for (let at = 0; at <= 100; at += 1) {
+        const home = at <= 5 || at >= 97;
+        const unknown = at >= 6 && at <= 9;
+        built.add(0, (at * 100) / 111_195, unknown ? undefined : home ? height : 500 + 40 * Math.sin(at / 9), 1_780_000_000 + at * 60 + (at <= 5 ? -rest : at >= 97 ? rest : 0), unknown ? undefined : home ? beats : 130 + (at % 7));
+      }
+      return built.build() as Track;
+    };
+    const [open, secret] = [walk(500, 120, 0), walk(312, 61, 900)].map((one) => {
+      const { route } = prepare(one, flat, { zones: zonesFor(endsOf(one, flat), 500, 0) });
+      if (!route) throw new Error("Nothing left");
+      return { route, saved: writeGpx(route, flat, "Walk") };
+    });
+    expect(secret.saved).toBe(open.saved);
+    for (const field of ["z", "slope", "speed", "heart", "t"] as const) expect([...(secret.route[field] ?? [])], field).toEqual([...(open.route[field] ?? [])]);
+    for (const field of ["ascent", "descent", "low", "high", "length", "duration"] as const) expect(secret.route[field], field).toBe(open.route[field]);
+  });
+
+  it("keeps its promise in the far north as well, where a metre is longer on the map", () => {
+    // Eleven hundred kilometres from south to north. The circle at the upper end used to be a tenth too small.
+    const long = build(Array.from({ length: 1112 }, (_, at) => [45 + (at * 1000) / 111_195, 8]));
+    const globe = projection(middleOf([long]));
+    for (let chance = 0; chance < 1; chance += 0.05) {
+      const { route } = prepare(long, globe, { zones: zonesFor(endsOf(long, globe), 200, chance) });
+      if (!route) throw new Error("Nothing left");
+      for (const [seen, end] of [[0, 0], [route.count - 1, long.lat.length - 1]]) expect(distance(globe.globe(route.x[seen], route.y[seen]), { lat: long.lat[end], lon: long.lon[end] })).toBeGreaterThan(199.9);
+    }
   });
 
   it("finds where a line leaves a circle", () => {

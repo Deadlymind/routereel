@@ -77,7 +77,8 @@ const places: readonly { readonly name: string; readonly kind: StopKind; readonl
   { name: "Car park", kind: "place", at: [420, 1420] },
   { name: "Soup hut", kind: "hut", at: [-1960, 1010] },
   { name: "False summit", kind: "summit", at: [-1890, -1010] },
-  { name: "Real summit", kind: "summit", at: [160, -1980] },
+  // The highest point of the path, so that the sign says what the poster lists as the high point.
+  { name: "Real summit", kind: "summit", at: [91, -1954] },
   { name: "Third summit, optional", kind: "summit", at: [2360, -40] },
   { name: "Cold lake", kind: "water", at: [60, 330] },
 ];

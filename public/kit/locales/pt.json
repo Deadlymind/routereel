@@ -51,6 +51,7 @@
   "Turn it into a favicon": "Transformar em favicon",
   "Build colour palettes and scales, and check their contrast.": "Monte paletas e escalas de cores e verifique o contraste.",
   "Pick its colours": "Extrair as cores",
+  "Make a gradient from it": "Criar um gradiente",
   "Design CSS gradients, shadows and glass effects by eye.": "Crie no olho gradientes CSS, sombras e efeitos de vidro.",
   "Optimise, edit and convert SVG files.": "Otimize, edite e converta arquivos SVG.",
   "Clean up the SVG": "Limpar o SVG",
@@ -96,6 +97,7 @@
   "Count, convert, sort, compare and clean up text.": "Conte, converta, ordene, compare e limpe textos.",
   "Clean up the text": "Limpar o texto",
   "Clean up CSV and Excel files: duplicates, blank rows, formats.": "Limpe arquivos CSV e Excel: duplicados, linhas em branco, formatos.",
+  "Put the rows on an invoice": "Pôr as linhas em uma fatura",
   "Clean up the rows": "Limpar as linhas",
   "Print personalized labels, badges and certificates in bulk.": "Imprima etiquetas, crachás e certificados personalizados em lote.",
   "Print a label for every row": "Imprimir uma etiqueta por linha",
@@ -144,5 +146,7 @@
   "Not every file could be opened.": "Nem todos os arquivos puderam ser abertos.",
   "Left out: {names}": "Ignorados: {names}",
   "Only {name} was opened.": "Somente {name} foi aberto.",
-  "This app takes one file at a time.": "Este app abre um arquivo por vez."
+  "This app takes one file at a time.": "Este app abre um arquivo por vez.",
+  "You also changed this in the classic design.": "Você também alterou isto no design clássico.",
+  "Open that version": "Abrir essa versão"
 }

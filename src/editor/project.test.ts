@@ -39,6 +39,18 @@ describe("a new project", () => {
   it("gives the same file the same land", () => {
     expect(newProject(file, "a").seed).toBe(newProject(file, "b").seed);
   });
+
+  it("does not make the land from the front door, which the hills would then give away", () => {
+    /** Up a mountain and back, from one door or from another. */
+    const tour = (door: number, summit: number): TrackFile => {
+      const lat = Float64Array.from({ length: 101 }, (_, at) => 47 + summit * Math.sin((at / 100) * Math.PI));
+      const lon = Float64Array.from({ length: 101 }, (_, at) => (at % 100 ? 8 : door));
+      return { tracks: [{ name: "", lat, lon, ele: null, time: null, heart: null, pieces: [0] }], stops: [] };
+    };
+    const { seed } = newProject(tour(8, 0.05), "a");
+    expect(newProject(tour(8.0005, 0.05), "a").seed).toBe(seed);
+    expect(newProject(tour(8, 0.051), "a").seed).not.toBe(seed);
+  });
 });
 
 it("drops the photos when another track is chosen, because they belong to the points of the first", () => {

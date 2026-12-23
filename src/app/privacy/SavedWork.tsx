@@ -3,11 +3,20 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Draft, draftName, forgetWork } from "@/editor/entry";
 import { t } from "@/i18n";
-import { readKey, toast, writeKey } from "@/kit";
+import { asideOf, earlyOf, readKey, toast, writeKeys } from "@/kit";
 import { useLocale } from "@/use-locale";
 
 type Kept = { readonly at: number; readonly version: number; readonly value: Draft };
-type State = { readonly kind: "asking" | "nothing" | "refused" } | { readonly kind: "work"; readonly kept: Kept };
+/** Everything that is kept, and under which name. The newest comes first. */
+type Found = readonly (readonly [place: string, kept: Kept])[];
+type State = { readonly kind: "asking" | "nothing" | "refused" } | { readonly kind: "work"; readonly found: Found };
+
+/** The work of the last tab, that of another one, and what was changed before either of them had been read. */
+const places = [draftName, asideOf(draftName), earlyOf(draftName)];
+const look = async (): Promise<Found> => {
+  const all = await Promise.all(places.map(async (place) => [place, await readKey<Kept>(place)] as const));
+  return all.flatMap(([place, kept]) => (kept?.value?.project ? [[place, kept] as const] : [])).sort(([, one], [, other]) => other.at - one.at);
+};
 
 /** What the editor has put aside in this browser at this moment, and the way to get rid of it. */
 export function SavedWork() {
@@ -16,8 +25,8 @@ export function SavedWork() {
   useEffect(() => {
     let active = true;
     const ask = () =>
-      readKey<Kept>(draftName).then(
-        (kept) => active && setState(kept?.value?.project ? { kind: "work", kept } : { kind: "nothing" }),
+      look().then(
+        (found) => active && setState(found.length ? { kind: "work", found } : { kind: "nothing" }),
         () => active && setState({ kind: "refused" }),
       );
     void ask();
@@ -29,8 +38,11 @@ export function SavedWork() {
     };
   }, []);
 
-  const clear = async (kept: Kept) => {
+  const clear = async () => {
+    let found: Found;
     try {
+      // Another tab may have kept something since this page was opened. "Undo" brings back that as well.
+      found = await look();
       await forgetWork();
     } catch {
       toast.error(t("The saved work could not be cleared. Try again, or delete the data of this site in the settings of your browser."));
@@ -41,8 +53,8 @@ export function SavedWork() {
       action: {
         label: t("Undo"),
         onClick: () => {
-          writeKey(draftName, kept).then(
-            () => setState({ kind: "work", kept }),
+          writeKeys(found).then(
+            () => setState({ kind: "work", found }),
             () => toast.error(t("This browser does not store anything.")),
           );
         },
@@ -51,7 +63,7 @@ export function SavedWork() {
   };
 
   if (state.kind === "work") {
-    const { kept } = state;
+    const [[, kept]] = state.found;
     const { project } = kept.value;
     // The English of these pages is British.
     const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : lang, { dateStyle: "long", timeStyle: "short" }).format(kept.at);
@@ -62,7 +74,7 @@ export function SavedWork() {
           <strong>{project.sample ? t("Sample trail") : project.name}</strong>
           {photos ? t("Kept in this browser since {when}, with your photos.", { when }) : t("Kept in this browser since {when}.", { when })}
         </p>
-        <button type="button" className="plain" onClick={() => void clear(kept)}>
+        <button type="button" className="plain" onClick={() => void clear()}>
           <Trash2 size={18} strokeWidth={2} aria-hidden="true" />
           Clear saved work
         </button>

@@ -223,4 +223,13 @@ describe("the saved route", () => {
     expect(same.heart).not.toBeNull();
     expect(same.duration).toBeCloseTo(route.duration ?? 0, -1);
   });
+
+  it("has a clock that runs forwards, also when the way is walked from the other end", () => {
+    const back = prepare(track, map, { zones, reverse: true }).route as Route;
+    const [there, home] = [route, back].map((one) => [...writeGpx(one, map, "Tour").matchAll(/<time>([^<]+)</g)].map(([, time]) => Date.parse(time)));
+    expect(home).toHaveLength(there.length);
+    expect(home.every((time, at) => !at || time >= home[at - 1])).toBe(true);
+    // It begins and ends when the recording did.
+    expect([home[0], home[home.length - 1]]).toEqual([there[0], there[there.length - 1]]);
+  });
 });

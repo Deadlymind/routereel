@@ -62,7 +62,10 @@ export async function facesFor(text: string): Promise<string> {
       const weight = rule.style.getPropertyValue("font-weight") || "400";
       wanted.push(
         (async () => {
-          const answer = await fetch(new URL(address, sheet.href ?? location.href));
+          const file = new URL(address, sheet.href ?? location.href);
+          // Under names without a fingerprint each of the two designs has files of its own.
+          if (!file.pathname.startsWith("/_next/static/")) file.searchParams.set("look", "new");
+          const answer = await fetch(file, { credentials: "omit" });
           if (!answer.ok) return "";
           const inside = await asAddress(new Blob([await answer.arrayBuffer()], { type: "font/woff2" }));
           return `@font-face{font-family:"${family === name ? "National Park" : scripts}";font-weight:${weight};src:url(${inside}) format("woff2");${range ? `unicode-range:${range}` : ""}}`;

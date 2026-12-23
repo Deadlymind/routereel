@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { drawFrame, prepareFrame } from "./draw-frame";
 import { projection } from "./geo";
 import { standing } from "./race";
 import { prepare, type Route } from "./route";
 import { sampleMiddle, sampleTrack } from "./sample";
+import { makeScene, startLook } from "./scene";
+import type { Surface } from "./surface";
+import { SvgSurface } from "./svg";
 import { TrackBuilder } from "./track";
+import { wordsFor } from "./words";
 
 /** A straight way to the east through these points: metres and seconds. */
 const way = (points: readonly (readonly [metres: number, seconds?: number])[]): Route => {
@@ -28,6 +33,21 @@ describe("a race", () => {
     expect(standing(other, own, other.length).seconds).toBeCloseTo(30, 0);
     // Halfway it is half of that.
     expect(standing(own, other, own.length / 2).seconds).toBeCloseTo(15, 0);
+  });
+
+  it("writes the gap beside the one who is behind, as every list of results does", () => {
+    const [slow, fast] = [steady(5000, 1800), steady(5000, 1500)];
+    const written = (own: Route, other: Route): string[] => {
+      const scene = makeScene({ route: own, rival: { route: other, names: ["Ada", "Ben"] }, land: null, look: startLook, words: wordsFor("en", "km", "pace") });
+      const texts: string[] = [];
+      const surface = new SvgSurface(1920, 1080, { family: "x", measure: (text, size) => text.length * size * 0.5, title: "" });
+      const spy = Object.assign(Object.create(Object.getPrototypeOf(surface)), surface, { text: (text: string) => void texts.push(text) }) as Surface;
+      drawFrame(spy, { scene, tick: { metres: own.length, pause: null, close: 0, finish: 1, begin: 1 }, prepared: prepareFrame(spy, scene), paintLand: () => undefined });
+      return texts.filter((text) => /^(Ada|Ben)/.test(text));
+    };
+    expect(written(slow, fast)).toEqual(["Ada  +5:00", "Ben"]);
+    expect(written(fast, slow)).toEqual(["Ada", "Ben  +5:00"]);
+    expect(written(fast, fast)).toEqual(["Ada", "Ben"]);
   });
 
   it("starts and ends side by side for two who are equally fast", () => {

@@ -20,11 +20,13 @@ export const metresBetween = (a: Spot, b: Spot): number => Math.hypot((a.lat - b
 
 const point = ({ lat, lon, ele, time, heart }: Spot) =>
   `<trkpt lat="${lat.toFixed(7)}" lon="${lon.toFixed(7)}">${ele === undefined ? "" : `<ele>${ele.toFixed(1)}</ele>`}${time === undefined ? "" : `<time>${new Date(time * 1000).toISOString()}</time>`}${heart === undefined ? "" : `<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>${heart}</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>`}</trkpt>`;
-export const gpx = (spots: readonly Spot[], name = "Over the hill", file = "over-the-hill.gpx"): Sample => ({
+/** A recording in several parts, as devices write it that were paused or lost their way. */
+export const gpxOf = (parts: readonly (readonly Spot[])[], name = "Over the hill", file = "over-the-hill.gpx"): Sample => ({
   name: file,
   mimeType: "application/gpx+xml",
-  buffer: Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1"><trk><name>${name}</name><trkseg>${spots.map(point).join("")}</trkseg></trk></gpx>`),
+  buffer: Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1"><trk><name>${name}</name>${parts.map((spots) => `<trkseg>${spots.map(point).join("")}</trkseg>`).join("")}</trk></gpx>`),
 });
+export const gpx = (spots: readonly Spot[], name?: string, file?: string): Sample => gpxOf([spots], name, file);
 export const pointsOf = (text: string): Spot[] => [...text.matchAll(/<trkpt lat="([-\d.]+)" lon="([-\d.]+)"/g)].map(([, lat, lon]) => ({ lat: Number(lat), lon: Number(lon) }));
 
 /** Packs files into a ZIP, as phones and websites do. */

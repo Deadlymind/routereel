@@ -7,7 +7,7 @@ import { converter, type Measure } from "./colour";
 import { drawLand } from "./draw-land";
 import { drawLevels, type Level, levelsFor } from "./draw-levels";
 import { aside, type Card, drawPins, drawPrint, overlap, placeCard, type Room, type Shown, shownAt } from "./draw-photos";
-import { type Cover, drawMarker, drawMarks, drawRoute, drawSigns, placeNames, type Side } from "./draw-route";
+import { type Cover, drawMarker, drawMarks, drawRoute, drawSigns, placeNames, placeNamesNear, type Side } from "./draw-route";
 import { clamp, metresPerFoot, mix, once, soft } from "./numbers";
 import { type Standing, standing } from "./race";
 import { momentAt, type Route } from "./route";
@@ -240,11 +240,11 @@ export function drawRunners(surface: Surface, { sheet }: Scene, { unit, margin }
   });
 }
 
-/** Who is ahead, and by how much. */
+/** Who is ahead, in bold letters, and how many seconds the other one is behind. A time with a plus stands at the one who is behind, as in every list of results. */
 function drawRace(surface: Surface, scene: Scene, layout: Layout, top: number, { ahead, seconds }: Standing, alpha: number): void {
   const { rival, words } = scene;
   if (!rival) return;
-  const runner = (index: 0 | 1): Runner => (ahead === index + 1 ? { text: `${rival.names[index]}  +${words.time(seconds)}`, first: true } : { text: rival.names[index], first: false });
+  const runner = (index: 0 | 1): Runner => (ahead && ahead !== index + 1 ? { text: `${rival.names[index]}  +${words.time(seconds)}`, first: false } : { text: rival.names[index], first: ahead > 0 });
   drawRunners(surface, scene, layout, top, isWide(surface) !== words.rtl, [runner(0), runner(1)], alpha);
 }
 
@@ -329,11 +329,13 @@ function drawBand(surface: Surface, scene: Scene, layout: Layout, metres: number
   });
 }
 
+/** The mean over the whole way: every second counts the same, as on a watch. Without times it is every metre. */
 export function meanOf(route: Route, values: Float32Array | null): number {
   if (!values) return 0;
+  const along = route.t ?? route.d;
   let sum = 0;
-  for (let at = 1; at < route.count; at += 1) sum += ((values[at] + values[at - 1]) / 2) * (route.d[at] - route.d[at - 1]);
-  return sum / route.length;
+  for (let at = 1; at < route.count; at += 1) sum += ((values[at] + values[at - 1]) / 2) * (along[at] - along[at - 1]);
+  return sum / along[route.count - 1];
 }
 
 export type Prepared = {
@@ -343,8 +345,11 @@ export type Prepared = {
   readonly heads?: Heads;
   /** The heights that can be read on the contour lines. Not worked out before somebody asks: there is no time for it while the map is being turned. */
   readonly levels: () => readonly Level[];
-  /** Where the names stand, one for every sign. */
+  /** Where the names stand, one for every sign: on the whole map, and where that is another place, when the camera is close. */
   readonly sides: readonly (Side | null)[];
+  readonly nearSides?: readonly (Side | null)[];
+  /** What the profile covers of the map. Names are gone before they run into its edge. */
+  readonly ridge?: readonly Cover[];
   /** Where each photo comes to stand while the marker waits. */
   readonly cards?: readonly (Card | null)[];
 };
@@ -365,8 +370,25 @@ export function prepareFrame(surface: Surface, scene: Scene): Prepared {
     const view = viewAt(scene, layout.free, { metres: print.metres, close: 1 }, whole);
     return placeCard(print, view, way.map((place) => onScreen(view, place)), room, scene.look.camera === "follow");
   });
-  const sides = placeNames(surface, scene, whole, layout, [...clearOf(boxesOf(heads), layout.unit), band]);
-  return { layout, whole, heads, cards, sides, levels: once(() => levelsFor(surface, scene, whole, layout, sides, [...boxesOf(heads), band])) };
+  const sides = placeNames(surface, scene, whole, layout, { avoid: [...clearOf(boxesOf(heads), layout.unit), band] });
+  const nearSides = placeNamesNear(surface, scene, whole, layout, sides);
+  return { layout, whole, heads, cards, sides, nearSides, ridge: ridgeCovers(surface, scene, layout), levels: once(() => levelsFor(surface, scene, whole, layout, sides, [...boxesOf(heads), band], nearSides)) };
+}
+
+/** The mountain at the lower edge as a row of columns, each as high as the ridge is there. */
+function ridgeCovers(surface: Surface, { route, look, words }: Scene, { unit, margin, foot, peak, figures }: Layout): Cover[] {
+  const profile = look.profile && route.z !== null;
+  if (!profile && !figures.length) return [];
+  const count = profile ? 24 : 1;
+  const heights = profile ? ridgeLine(route, 97) : null;
+  const y = ridgeScale(route, words, foot, peak);
+  const wide = surface.width / count;
+  const share = (x: number) => clamp((x - margin) / (surface.width - margin * 2));
+  return Array.from({ length: count }, (_, index): Cover => {
+    const reach = [0, 0.25, 0.5, 0.75, 1].map((part) => share((index + part) * wide));
+    const top = (heights ? Math.min(...reach.map((at) => y(ridgeAt(heights, at)))) : foot) - 14 * unit;
+    return { box: { x: index * wide, y: top, width: wide, height: surface.height * 2 }, share: 1, depth: 16 };
+  });
 }
 
 /** The view of one moment. The camera follows the marker, and glides aside for a photo. */
@@ -391,7 +413,7 @@ export function prepareBare(surface: Surface, scene: Scene, { box: free, unit, a
   const whole = at ? aim(scene.pose, free.width / at.across, { x: at.x, y: at.y, z: scene.pose.base }, free.x + free.width / 2, free.y + free.height / 2) : wholeView(scene, free);
   const { height } = surface;
   const layout: Layout = { unit, letters: 1, free, margin: 0, peak: height, foot: height, numbers: height, figures: [] };
-  const sides = placeNames(surface, scene, whole, layout, avoid, true, before);
+  const sides = placeNames(surface, scene, whole, layout, { avoid, strict: true, before });
   return { layout, whole, sides, levels: once(() => levelsFor(surface, scene, whole, layout, sides, avoid)) };
 }
 
@@ -418,7 +440,7 @@ export function drawMap(surface: Surface, frame: Frame): View {
 }
 
 function paintMap(surface: Surface, { scene, tick, prepared, paintLand, focus = null, marker = true, moving = false }: Frame, view: View, covers: readonly Cover[]): void {
-  const { layout, sides, levels } = prepared;
+  const { layout, sides, nearSides, levels } = prepared;
   const { unit } = layout;
   const { look, sheet } = scene;
   if (paintLand) paintLand(surface, view);
@@ -427,7 +449,7 @@ function paintMap(surface: Surface, { scene, tick, prepared, paintLand, focus = 
   const race = raceAt(scene, tick.metres);
   drawRoute(surface, scene, view, tick.metres, unit, race?.metres, focus);
   if (look.marks) drawMarks(surface, scene, view, unit);
-  if (look.places) drawSigns(surface, scene, view, layout, sides, covers);
+  if (look.places) drawSigns(surface, scene, view, layout, { far: sides, near: nearSides, close: look.camera === "follow" ? tick.close : 0 }, covers);
   const passed = 260 / Math.max(1, scene.route.length / 40);
   drawPins(surface, scene, view, tick.metres, unit, tick.pause?.index ?? null, (index) => soft((tick.metres - scene.prints[index].metres) / passed + (tick.pause ? 1 : 0) + tick.finish));
   if (!marker) return;
@@ -441,14 +463,14 @@ function paintMap(surface: Surface, { scene, tick, prepared, paintLand, focus = 
 
 export function drawFrame(surface: Surface, frame: Frame): void {
   const { scene, tick, prepared } = frame;
-  const { layout, heads = {}, cards } = prepared;
+  const { layout, heads = {}, cards, ridge = [] } = prepared;
   const { unit } = layout;
   const view = viewOf(scene, tick, prepared);
   const race = raceAt(scene, tick.metres);
   const shown: Shown | null = shownAt(scene, tick, view, cards, roomOf(surface, layout, heads));
   // A title under a photo cannot be read. It comes back when the photo is gone.
   const alpha = shown && boxesOf(heads).some((head) => overlap(head, shown.box)) ? 1 - shown.grow : 1;
-  paintMap(surface, frame, view, [...boxesOf(heads).map((box) => ({ box, share: 1, depth: 26 })), ...(shown ? [{ box: shown.box, share: shown.grow, depth: 8 }] : [])]);
+  paintMap(surface, frame, view, [...ridge, ...boxesOf(heads).map((box) => ({ box, share: 1, depth: 26 })), ...(shown ? [{ box: shown.box, share: shown.grow, depth: 8 }] : [])]);
   if (alpha > 0.01) {
     drawTitle(surface, scene, layout, alpha);
     if (heads.legend) drawLegend(surface, scene, layout, heads.legend.y, alpha);

@@ -19,7 +19,7 @@ export function RoutePanel({ project, made, edit, onOpen, onSample, onReverse, o
   const all = useMemo(() => choices(file), [file]);
   const describe = ({ track: index, piece, points }: Option): string => {
     const name = (sample ? sampleName(file.tracks[index].name) : file.tracks[index].name) || t("Track {number}", { number: index + 1 });
-    const size = plural(points, "{count} point", "{count} points");
+    const size = plural(points, "{count} point", "{count} points").replace(String(points), words.number(points));
     return piece === null ? `${name} (${size})` : `${t("{name}, part {number}", { name, number: piece + 1 })} (${size})`;
   };
   const kept = cutting.hidden.reduce((sum, [from, to]) => sum + to - from, 0);

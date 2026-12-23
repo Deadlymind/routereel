@@ -43,6 +43,10 @@ const firstProject = (): Project => ({ ...sampleProject(), shape: window.matchMe
 const patched = <T extends object>(now: T, patch: Partial<T>): T => ((Object.keys(patch) as (keyof T)[]).some((key) => !Object.is(now[key], patch[key])) ? { ...now, ...patch } : now);
 /** Where the marker comes to rest after a route was opened: far enough that there is something to see. */
 const rest = 0.36;
+/** Milliseconds this browser may take to hand back the last work. Some never do: then the editor opens without it. */
+const patience = 3000;
+/** The names of a few files, and how many more there are. */
+const listed = (names: readonly string[]): string => (names.length > 4 ? t("{names} and {count} more", { names: names.slice(0, 3).join(", "), count: names.length - 3 }) : names.join(", "));
 
 /** Stands on the desk until there is something to show. */
 export const Unfolding = () => <p className="stage-wait">Unfolding the map…</p>;
@@ -62,6 +66,10 @@ export function Editor() {
   const [reading, setReading] = useState<{ name: string; share: number } | null>(null);
   /** Where the marker goes as soon as the next route is on the map: to its resting place, or to a point of the file. */
   const [bound, setBound] = useState<"rest" | number | null>("rest");
+  /** Until the last work has been read, the sample stands where it belongs. Nobody should see that. */
+  const [opening, setOpening] = useState(true);
+  /** The browser did not hand it back in time. Work can begin all the same, and whatever comes late is still taken. */
+  const [late, setLate] = useState(false);
   const saving = useSaving(project, made, output, player);
 
   const latest = useRef({ project, made, player, panel });
@@ -95,7 +103,7 @@ export function Editor() {
   const { seek, pause, toggle } = player;
   const { route: shown, landReady } = made;
   useEffect(() => {
-    if (bound === null || !draft.ready || !shown || (bound === "rest" && !landReady)) return;
+    if (bound === null || !(draft.ready || late) || !shown || (bound === "rest" && !landReady)) return;
     setBound(null);
     gliding.current = false;
     if (bound !== "rest") {
@@ -114,7 +122,7 @@ export function Editor() {
     glide(1.7, (share) => {
       if (gliding.current) seek(soft(share) * end);
     });
-  }, [bound, draft.ready, shown, landReady, still, glide, seek]);
+  }, [bound, draft.ready, late, shown, landReady, still, glide, seek]);
   const walk = useCallback(
     (metres: number, since?: number) => {
       gliding.current = false;
@@ -216,9 +224,16 @@ export function Editor() {
           const metres = metresOf(now.route, first.point);
           if (metres !== null) walk(metres, 0.9);
         }
-        for (const { name, why } of failed) toast.error(explain(why, "This photo could not be opened."), { description: <span data-user-content="">{name}</span> });
+        // Twenty photos of a kind this browser cannot open are one message.
+        const troubles = new Map<string, string[]>();
+        for (const { name, why } of failed) {
+          const trouble = explain(why, "This photo could not be opened.");
+          troubles.set(trouble, [...(troubles.get(trouble) ?? []), name]);
+        }
+        for (const [trouble, names] of troubles) toast.error(trouble, { description: <span data-user-content="">{listed(names)}</span> });
         if (files.length > room) toast.warning(t("{count} photos are as many as one video takes. The others were left out.", { count: limits.pictures }));
-        if (lost) toast(t("Nothing in the file says where it was taken."), { description: t("It stands where the marker was. Drag it along the profile to move it."), duration: 9000 });
+        if (lost === 1) toast(t("Nothing in the file says where it was taken."), { description: t("It stands where the marker was. Drag it along the profile to move it."), duration: 9000 });
+        if (lost > 1) toast(t("{count} photos do not say where they were taken.", { count: lost }), { description: t("They stand where the marker was. Drag them along the profile to move them."), duration: 9000 });
         return;
       }
     },
@@ -258,8 +273,15 @@ export function Editor() {
 
   // What the home page handed over. It comes on top of the last work, so that can be brought back.
   const entered = useRef(false);
-  /** Until both have been read, the sample stands where the visitor's own work belongs. Nobody should see that. */
-  const [opening, setOpening] = useState(true);
+  useEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(() => {
+      setLate(true);
+      setOpening(false);
+      gate.open();
+    }, patience);
+    return () => clearTimeout(timer);
+  }, [opening, gate]);
   useEffect(() => {
     if (!draft.ready || entered.current) return;
     entered.current = true;
@@ -268,20 +290,24 @@ export function Editor() {
       .then((entry) => {
         setOpening(false);
         gate.open();
-        if (entry?.kind === "file") void takeFiles([entry.file]);
-        if (entry?.kind !== "sample") return;
+        // Whoever did not want to wait any longer has chosen another file by now.
+        if (!entry || turn.current > 0) return;
+        if (entry.kind === "file") {
+          void takeFiles([entry.file]);
+          return;
+        }
         const before = latest.current.project;
         const next = sampleProject(before);
         const shown = { ...next, look: { ...next.look, tilt: entry.tilt, turn: entry.turn } };
         setBound(entry.point);
-        if (!restored) {
+        if (!restored && !touched) {
           history.reset(shown);
           return;
         }
         set(shown);
         toast(t("This is the sample. Your last work is still here."), { action: { label: t("Back to it"), onClick: () => set(before) }, duration: 12_000 });
       });
-  }, [draft.ready, gate, takeFiles, set, restored, history]);
+  }, [draft.ready, gate, takeFiles, set, restored, touched, history]);
 
   const openSample = useCallback(() => {
     set((now) => sampleProject(now));
@@ -406,7 +432,7 @@ export function Editor() {
           if (files.length) void takeFiles(files, "rival");
         }}
       />
-      <Bar project={project} edit={edit} onOpen={intake.pick} undo={history.undo} redo={history.redo} canUndo={history.canUndo} canRedo={history.canRedo} kept={draft.refused ? "refused" : draft.pending ? "soon" : draft.savedAt ? "yes" : null} />
+      <Bar project={project} edit={edit} onOpen={intake.pick} undo={history.undo} redo={history.redo} canUndo={history.canUndo} canRedo={history.canRedo} kept={draft.refused || (late && !draft.ready) ? "refused" : draft.pending ? "soon" : draft.savedAt ? "yes" : null} />
       <div className="work">
         <Stage
           scene={scene}

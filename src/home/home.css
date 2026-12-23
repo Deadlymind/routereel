@@ -204,6 +204,12 @@
   font-weight: 600;
   font-size: 15px;
 }
+/* The name of a colour is never cut in two. */
+.papers label span {
+  overflow-wrap: normal;
+  word-break: keep-all;
+  hyphens: manual;
+}
 .papers input {
   position: absolute;
   inset: 0;
@@ -523,7 +529,7 @@
   }
   .films {
     display: grid;
-    grid-template-columns: 9fr 8fr;
+    grid-template-columns: minmax(0, 9fr) minmax(min-content, 8fr);
     column-gap: 20px;
   }
   .films-head,
@@ -550,5 +556,14 @@
   .papers legend {
     float: none;
     margin-bottom: 4px;
+  }
+}
+@media (max-width: 360px) {
+  .papers label {
+    gap: 8px;
+  }
+  .papers .swatch {
+    width: 40px;
+    height: 27px;
   }
 }

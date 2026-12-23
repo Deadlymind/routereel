@@ -169,7 +169,8 @@
   align-items: center;
   min-height: 48px;
 }
-.menu-list a {
+.menu-list a,
+.menu-sheet .ld-design-row {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -181,7 +182,9 @@
 }
 
 @media (max-width: 860px) {
-  .site-nav {
+  .site-nav,
+  /* It stands in the menu, below the pages. */
+  .site-head .ld-design {
     display: none;
   }
   .site-menu {

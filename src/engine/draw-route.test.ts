@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Box, onScreen } from "./camera";
-import { drawMap, type Prepared, prepareBare, prepareFrame } from "./draw-frame";
+import { drawFrame, drawMap, type Prepared, prepareBare, prepareFrame, ridgeAt, ridgeLine, ridgeScale } from "./draw-frame";
 import { planPoster } from "./draw-poster";
 import { nameBox } from "./draw-route";
 import { projection } from "./geo";
@@ -8,7 +8,7 @@ import { cut } from "./land";
 import { prepare, type Route } from "./route";
 import { lakeLevel, sampleMiddle, sampleStops, sampleTrack } from "./sample";
 import { sampleGrid } from "./sample-land";
-import { makeScene, type Scene, signsFor, spotOn, startLook } from "./scene";
+import { closer, makeScene, type Scene, signsFor, spotOn, startLook } from "./scene";
 import type { Surface } from "./surface";
 import { SvgSurface } from "./svg";
 import type { Track } from "./track";
@@ -77,10 +77,82 @@ function deepest(surface: Surface, scene: Scene, { layout, whole, sides }: Pick<
   return { lines, depth: Math.max(...inside) };
 }
 
+/** Every name that is drawn in one moment of the film: where, and how clearly. */
+function namesAt(scene: Scene, width: number, height: number, share: number, close: number) {
+  const names: { text: string; x: number; y: number; width: number; height: number; alpha: number }[] = [];
+  const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
+  const known = new Set(signs.map(({ name }) => name));
+  const spy = Object.assign(Object.create(Object.getPrototypeOf(surface)), surface, {
+    text(text: string, x: number, y: number, { size, weight, align = "left", alpha = 1 }: Parameters<Surface["text"]>[3]) {
+      const wide = measure(text, size, weight);
+      if (known.has(text)) names.push({ text, x: x - wide * { left: 0, center: 0.5, right: 1 }[align], y: y - size * 0.855, width: wide, height: size, alpha });
+    },
+  }) as Surface;
+  const prepared = prepareFrame(spy, scene);
+  drawFrame(spy, { scene, tick: { ...quiet, metres: route.length * share, close }, prepared, paintLand });
+  return { names, prepared };
+}
+
 describe("names of places", () => {
+  const title = { title: "The ridge loop", note: "Trail run" };
+  const shapes = [[1920, 1080], [1080, 1080], [1080, 1350], [1080, 1920]] as const;
+
+  it("have a side of their own for the camera that follows, and there the route stays out of their letters as well", () => {
+    // Four of the twenty names of the sample were crossed by it in the film, which nobody saw on the whole map.
+    for (const [width, height] of shapes) {
+      for (const zoom of [1.2, startLook.zoom, 3, 6]) {
+        const scene = makeScene({ route, land, look: { ...startLook, zoom }, signs, words, ...title });
+        expect(scene.look.camera).toBe("follow");
+        const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
+        const { layout, whole, nearSides } = prepareFrame(surface, scene);
+        const { lines, depth } = deepest(surface, scene, { layout, whole: closer(whole, scene), sides: nearSides ?? [] });
+        expect(lines, `${width} by ${height}, ${zoom}`).toHaveLength(8);
+        expect(depth, `${width} by ${height}, ${zoom}`).toBeLessThan(5);
+      }
+    }
+  });
+
+  it("change that side while nobody can read them, and never stand there twice", () => {
+    let moved = 0;
+    for (const [width, height] of shapes) {
+      const scene = makeScene({ route, land, look: startLook, signs, words, ...title });
+      for (const share of [0.02, 0.3, 0.47, 0.75]) {
+        for (const close of [0, 0.3, 0.49, 0.5, 0.51, 0.7, 1]) {
+          const { names, prepared } = namesAt(scene, width, height, share, close);
+          expect(new Set(names.map(({ text }) => text)).size).toBe(names.length);
+          signs.forEach(({ name }, index) => {
+            if (prepared.sides[index] === prepared.nearSides?.[index]) return;
+            moved += 1;
+            const seen = names.find(({ text }) => text === name)?.alpha ?? 0;
+            if (Math.abs(close - 0.5) < 0.02) expect(seen, name).toBeLessThan(0.05);
+          });
+        }
+      }
+    }
+    expect(moved).toBeGreaterThan(0);
+  });
+
+  it("are gone before the profile cuts them", () => {
+    let near = 0;
+    for (const [width, height] of shapes) {
+      const scene = makeScene({ route, land, look: startLook, signs, words, ...title });
+      for (let share = 0; share <= 1; share += 0.02) {
+        const { names, prepared } = namesAt(scene, width, height, share, 1);
+        const { margin, foot, peak, unit } = prepared.layout;
+        const heights = ridgeLine(route, 200);
+        const y = ridgeScale(route, words, foot, peak);
+        for (const name of names) {
+          const top = Math.min(...[0, 0.25, 0.5, 0.75, 1].map((part) => y(ridgeAt(heights, Math.min(1, Math.max(0, (name.x + name.width * part - margin) / (width - margin * 2)))))));
+          if (name.y + name.height > top - 60 * unit) near += 1;
+          if (name.alpha > 0.3) expect(name.y + name.height, `${name.text} at ${share}, ${width} by ${height}`).toBeLessThan(top + unit);
+        }
+      }
+    }
+    expect(near).toBeGreaterThan(5);
+  });
+
   it("never have the route running through their letters where the map is seen whole", () => {
-    const title = { title: "The ridge loop", note: "Trail run" };
-    for (const [width, height] of [[1920, 1080], [1080, 1080], [1080, 1350], [1080, 1920]]) {
+    for (const [width, height] of shapes) {
       const scene = makeScene({ route, land, look: { ...startLook, camera: "whole" }, signs, words, ...title });
       const surface = new SvgSurface(width, height, { family: "x", measure, title: "" });
       const { lines, depth } = deepest(surface, scene, prepareFrame(surface, scene));

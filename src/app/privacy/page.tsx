@@ -1,3 +1,4 @@
+import { DesignNote } from "@/design/DesignSwitch";
 import { pageMetadata } from "../product";
 import { SavedWork } from "./SavedWork";
 import "../pages.css";
@@ -48,7 +49,8 @@ export default function Page() {
         <section>
           <h2>What the web server sees</h2>
           <div>
-            <p>Like every website, it sees your internet address and which page you load. It does not see what you do there. RouteReel sets no cookies, counts no visitors and loads nothing from other addresses.</p>
+            <p>Like every website, it sees your internet address and which page you load. It does not see what you do there. RouteReel counts no visitors and loads nothing from other addresses.</p>
+            <DesignNote />
           </div>
         </section>
       </div>

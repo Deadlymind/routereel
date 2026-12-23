@@ -51,6 +51,7 @@
   "Turn it into a favicon": "Favicon’a dönüştür",
   "Build colour palettes and scales, and check their contrast.": "Renk paletleri ve skalaları oluşturun, kontrastlarını denetleyin.",
   "Pick its colours": "Renklerini çıkar",
+  "Make a gradient from it": "Gradyana dönüştür",
   "Design CSS gradients, shadows and glass effects by eye.": "CSS gradyanlarını, gölgeleri ve cam efektlerini görerek tasarlayın.",
   "Optimise, edit and convert SVG files.": "SVG dosyalarını optimize edin, düzenleyin ve dönüştürün.",
   "Clean up the SVG": "SVG’yi temizle",
@@ -96,6 +97,7 @@
   "Count, convert, sort, compare and clean up text.": "Metni sayın, dönüştürün, sıralayın, karşılaştırın ve temizleyin.",
   "Clean up the text": "Metni temizle",
   "Clean up CSV and Excel files: duplicates, blank rows, formats.": "CSV ve Excel dosyalarını temizleyin: yinelenenler, boş satırlar, biçimler.",
+  "Put the rows on an invoice": "Satırları faturaya ekle",
   "Clean up the rows": "Satırları temizle",
   "Print personalized labels, badges and certificates in bulk.": "Kişiye özel etiket, yaka kartı ve sertifikaları toplu yazdırın.",
   "Print a label for every row": "Her satıra bir etiket bas",
@@ -144,5 +146,7 @@
   "Not every file could be opened.": "Bazı dosyalar açılamadı.",
   "Left out: {names}": "Atlananlar: {names}",
   "Only {name} was opened.": "Yalnızca {name} açıldı.",
-  "This app takes one file at a time.": "Bu uygulama her seferinde tek dosya açar."
+  "This app takes one file at a time.": "Bu uygulama her seferinde tek dosya açar.",
+  "You also changed this in the classic design.": "Bunu klasik tasarımda da değiştirdiniz.",
+  "Open that version": "O sürümü aç"
 }

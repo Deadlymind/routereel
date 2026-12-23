@@ -20,7 +20,14 @@ export const draftVersion = 1;
 export const forgetWork = (): Promise<unknown> => Promise.all([removeKey(key), removeKey(draftName)]);
 
 export async function enterEditor(entry: Entry): Promise<void> {
-  await writeKey(key, { at: Date.now(), entry } satisfies Kept);
+  // Some browsers neither keep a file nor refuse it. A large one may take its time.
+  const patience = 4000 + (entry.kind === "file" ? entry.file.size / 5000 : 0);
+  await Promise.race([
+    writeKey(key, { at: Date.now(), entry } satisfies Kept),
+    new Promise<never>((_, refuse) => {
+      setTimeout(() => refuse(new Error("The storage of this browser does not answer.")), patience);
+    }),
+  ]);
   location.assign("/editor/");
 }
 

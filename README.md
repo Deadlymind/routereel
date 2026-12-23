@@ -19,7 +19,11 @@ RouteReel turns the GPS file of a hike, run or ride into a film of the way: a ma
 
 ## Privacy
 
-Files are read, drawn and saved in the tab. There is no server that could receive them, no cookie, no analytics and no map provider that would learn where you were. The browser keeps the last piece of work, with the complete route in it, until you clear it on the [privacy page](https://routereel.deadlymind.com/privacy/).
+Files are read, drawn and saved in the tab. There is no server that could receive them, no analytics and no map provider that would learn where you were. The browser keeps the last piece of work, with the complete route in it, until you clear it on the [privacy page](https://routereel.deadlymind.com/privacy/). The one cookie there is remembers the design if you change it.
+
+## Two designs
+
+Two designs of this app live at the same address: the classic one, which visitors see first, and this new one. The button in the header changes between them, and a cookie remembers the choice. The branch `new-design` holds the finished state of the new design, [`main`](https://github.com/Deadlymind/routereel/tree/main) the classic one. `.github/workflows/publish.yml` on `main` builds both and publishes them together, and `src/design/` explains how the change works. The classic design keeps nothing of the work, so there is nothing to carry over.
 
 ## How it is built
 
@@ -28,7 +32,7 @@ Next.js as a static export, React and strict TypeScript. The engine in `src/engi
 - **A map without a map server.** The only heights around are those in the file. `land.ts` bends fractal noise until it passes through them, cuts the result into plates with marching squares, and says honestly in the interface that the land is a guess.
 - **One drawing code, two surfaces.** Screen, video and PNG go to a canvas, the poster goes to an SVG document with real text in it. Both implement the seven methods of `surface.ts`.
 - **A camera without a vanishing point.** In a parallel projection every contour keeps its shape and is only squeezed and shifted, so the land is drawn ahead of time, once for the whole route and once from close by, and the camera only moves these pictures (`plates.ts`).
-- **Cutting before anything else.** `route.ts` works out where the line enters and leaves the hidden circles and hands on only the rest: no point, height or second from inside a circle reaches the drawing code. The circles sit off centre, so that their middle gives nothing away, and they are widened by that offset, so that the promised radius always holds.
+- **Cutting before anything else.** `route.ts` works out where the line enters and leaves the hidden circles and hands on only the rest. Heights, times and pulse are read after that, and only where the line may be seen: nothing that is smoothed or filled in later can carry a value out of a circle. The circles sit off centre, so that their middle gives nothing away, and they are widened by that offset and by the stretch of the map towards the poles, so that the promised radius always holds.
 - **Films frame by frame.** WebCodecs encodes H.264 or VP9; `film/mp4.ts` and `film/webm.ts` write the files. Nothing is recorded in real time, so a slow computer takes longer but drops nothing. Browsers without an encoder fall back to recording.
 - **Readers of its own** for XML (a pull parser that pauses to keep the page alive), FIT, ZIP and EXIF.
 
@@ -53,6 +57,6 @@ npm run check     # lint, types, unit tests and the static build in out/
 npm run e2e       # Playwright against the built site
 ```
 
-A push to `main` builds the site and publishes it. Every other branch is checked in Chrome, with pictures of every page.
+A push to `main` builds both designs, tries them in a browser and publishes them. Every other branch is checked in Chrome, with pictures of every page.
 
 RouteReel is one of the apps of [Loadout](https://deadlymind.com/en/loadout).

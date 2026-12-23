@@ -40,57 +40,70 @@ export type Route = {
   readonly high: number | null;
 };
 
-/** Fills holes in a series by going in a straight line between its neighbours. Null when less than half is known. */
-function complete<T extends Float32Array | Float64Array>(values: T | null, along: Float64Array): T | null {
+/**
+ * Fills holes in a series by going in a straight line between its neighbours. Null when less than half is known.
+ * Every piece is on its own: what happened between two of them, nobody knows. A piece that knows nothing goes on
+ * as the one before it ended.
+ */
+function complete<T extends Float32Array | Float64Array>(values: T | null, along: Float64Array, pieces: readonly Span[]): T | null {
   if (!values) return null;
   let known = 0;
   for (const value of values) if (!Number.isNaN(value)) known += 1;
   if (known * 2 <= values.length) return null;
   if (known === values.length) return values;
   const all = values.slice() as T;
-  let before = -1;
-  for (let at = 0; at < all.length; at += 1) {
-    if (Number.isNaN(values[at])) continue;
-    for (let hole = before + 1; hole < at; hole += 1) {
-      const share = before < 0 ? 1 : (along[hole] - along[before]) / (along[at] - along[before] || 1);
-      all[hole] = before < 0 ? values[at] : values[before] + (values[at] - values[before]) * share;
+  let last = values.find((value: number) => !Number.isNaN(value)) ?? 0;
+  for (const [first, end] of pieces) {
+    let before = -1;
+    for (let at = first; at < end; at += 1) {
+      if (Number.isNaN(values[at])) continue;
+      for (let hole = before < 0 ? first : before + 1; hole < at; hole += 1) {
+        all[hole] = before < 0 ? values[at] : values[before] + ((values[at] - values[before]) * (along[hole] - along[before])) / (along[at] - along[before] || 1);
+      }
+      before = at;
     }
-    before = at;
+    if (before >= 0) last = values[before];
+    for (let hole = before < 0 ? first : before + 1; hole < end; hole += 1) all[hole] = last;
   }
-  for (let hole = before + 1; hole < all.length; hole += 1) all[hole] = values[before];
   return all;
 }
 
-/** The mean around every point, within a distance to both sides. */
-function smoothed(values: Float32Array, along: Float64Array, reach: number): Float32Array {
+/** The mean around every point, within a distance to both sides and within its own piece. */
+function smoothed(values: Float32Array, along: Float64Array, reach: number, pieces: readonly Span[]): Float32Array {
   const count = values.length;
   const sums = new Float64Array(count + 1);
   for (let at = 0; at < count; at += 1) sums[at + 1] = sums[at] + values[at];
   const result = new Float32Array(count);
-  let from = 0;
-  let to = 0;
-  for (let at = 0; at < count; at += 1) {
-    while (along[at] - along[from] > reach) from += 1;
-    while (to + 1 < count && along[to + 1] - along[at] <= reach) to += 1;
-    // The same number of points on both sides, or the ends would be pulled inwards.
-    const side = Math.min(at - from, to - at);
-    result[at] = (sums[at + side + 1] - sums[at - side]) / (side * 2 + 1);
+  for (const [first, end] of pieces) {
+    let from = first;
+    let to = first;
+    for (let at = first; at < end; at += 1) {
+      while (along[at] - along[from] > reach) from += 1;
+      while (to + 1 < end && along[to + 1] - along[at] <= reach) to += 1;
+      // The same number of points on both sides, or the ends would be pulled inwards.
+      const side = Math.min(at - from, to - at);
+      result[at] = (sums[at + side + 1] - sums[at - side]) / (side * 2 + 1);
+    }
   }
   return result;
 }
 
-/** How much `values` changes for every unit of `along`, measured over a stretch around each point. */
-function change(values: ArrayLike<number>, along: ArrayLike<number>, reach: number): Float32Array {
-  const count = values.length;
-  const result = new Float32Array(count);
-  let from = 0;
-  let to = 0;
-  for (let at = 0; at < count; at += 1) {
-    while (from < at && along[at] - along[from + 1] >= reach) from += 1;
-    if (to < at) to = at;
-    while (to < count - 1 && along[to] - along[at] < reach) to += 1;
-    const run = along[to] - along[from];
-    result[at] = run > 0 ? (values[to] - values[from]) / run : 0;
+/**
+ * How much `values` changes for every unit of `along`, measured over a stretch around each point. Over a break
+ * neither the way nor the clock goes on, but the height may be another one: a cable car is no steep path.
+ */
+function change(values: ArrayLike<number>, along: ArrayLike<number>, reach: number, pieces: readonly Span[]): Float32Array {
+  const result = new Float32Array(values.length);
+  for (const [first, end] of pieces) {
+    let from = first;
+    let to = first;
+    for (let at = first; at < end; at += 1) {
+      while (from < at && along[at] - along[from + 1] >= reach) from += 1;
+      if (to < at) to = at;
+      while (to < end - 1 && along[to] - along[at] < reach) to += 1;
+      const run = along[to] - along[from];
+      result[at] = run > 0 ? (values[to] - values[from]) / run : 0;
+    }
   }
   return result;
 }
@@ -151,17 +164,21 @@ export function outside(ax: number, ay: number, bx: number, by: number, zones: r
   return open;
 }
 
+/** Where a track begins or ends on the flat map, and how long a metre is drawn there. */
+export type End = readonly [x: number, y: number, metre?: number];
+
 /**
  * The circles that hide the places where a route begins and ends. Each covers
  * everything within the radius, but is moved a little and larger to match:
  * the middle of the hole in the line is then not the front door.
  */
-export function zonesFor(ends: readonly (readonly [x: number, y: number])[], radius: number, chance: number): Zone[] {
+export function zonesFor(ends: readonly End[], radius: number, chance: number): Zone[] {
   if (radius <= 0) return [];
-  return ends.map(([x, y]) => {
+  return ends.map(([x, y, metre = 1]) => {
     const angle = chance * Math.PI * 2;
-    const away = radius * (0.18 + 0.27 * ((chance * 61.8) % 1));
-    return { x: x + Math.cos(angle) * away, y: y + Math.sin(angle) * away, radius: radius + away };
+    const reach = radius * Math.max(1, metre);
+    const away = reach * (0.18 + 0.27 * ((chance * 61.8) % 1));
+    return { x: x + Math.cos(angle) * away, y: y + Math.sin(angle) * away, radius: reach + away };
   });
 }
 
@@ -173,32 +190,25 @@ export type Cutting = {
   readonly route: Route | null;
   /** The parts that are kept back, in metres along the whole track. */
   readonly hidden: readonly Span[];
-  /** Metres of the whole track, seconds and metres climbed before the first point that is shown. */
+  /** Metres of the whole track. */
   readonly whole: number;
-  readonly before: { readonly distance: number; readonly time: number; readonly ascent: number };
 };
 
 /** The two ends of a track on the flat map, in the order it is walked. */
-export function endsOf(track: Track, { flat }: Projection): [readonly [number, number], readonly [number, number]] {
-  const last = track.lat.length - 1;
-  return [flat(track.lat[0], track.lon[0]), flat(track.lat[last], track.lon[last])];
+export function endsOf(track: Track, { flat, metre }: Projection): [End, End] {
+  const end = (at: number): End => [...flat(track.lat[at], track.lon[at]), metre(track.lat[at])];
+  return [end(0), end(track.lat.length - 1)];
 }
 
-/** The whole track, measured: smoothing at the edge of a circle may use what lies behind it, the picture may not. */
-type Survey = {
+/** Where the whole track runs and how long it is. Enough to find the places at which it has to be cut, and nothing else is worked out from points that are kept back. */
+type Course = {
   readonly x: Float64Array;
   readonly y: Float64Array;
   readonly d: Float64Array;
-  readonly z: Float32Array | null;
-  readonly t: Float64Array | null;
-  readonly clock: Float64Array | null;
-  readonly heart: Float32Array | null;
-  readonly speed: Float32Array | null;
-  readonly slope: Float32Array | null;
   readonly starts: readonly number[];
 };
 
-function survey(track: Track, projection: Projection, reverse: boolean): Survey {
+function courseOf(track: Track, projection: Projection, reverse: boolean): Course {
   const total = track.lat.length;
   const starts = reverse ? [0, ...track.pieces.slice(1).map((start) => total - start).reverse()] : [...track.pieces];
   const fresh = new Set(starts);
@@ -213,36 +223,25 @@ function survey(track: Track, projection: Projection, reverse: boolean): Survey 
     if (at) d[at] = d[at - 1] + (fresh.has(at) ? 0 : distance(last, here));
     last = here;
   }
-  const pick = <T extends Float32Array | Float64Array>(values: T | null): T | null => (values && reverse ? (values.slice().reverse() as T) : values);
-  const rawHeights = complete(pick(track.ele), d);
-  const heart = complete(pick(track.heart), d);
-  const clock = complete(pick(track.time), d);
-  let t: Float64Array | null = null;
-  if (clock) {
-    t = new Float64Array(total);
-    for (let at = 1; at < total; at += 1) t[at] = t[at - 1] + (fresh.has(at) ? 0 : Math.max(0, reverse ? clock[at - 1] - clock[at] : clock[at] - clock[at - 1]));
-    if (t[total - 1] <= 0) t = null;
-  }
-  const z = rawHeights ? smoothed(rawHeights, d, 18) : null;
-  return { x, y, d, z, t, clock, heart, starts, speed: t ? change(d, t, 12) : null, slope: z ? change(z, d, 45) : null };
+  return { x, y, d, starts };
 }
 
-/** The last survey of a track. The circles are moved and resized far more often than anything else changes. */
-const surveys = new WeakMap<Track, { projection: Projection; reverse: boolean; made: Survey }>();
-function surveyOf(track: Track, projection: Projection, reverse: boolean): Survey {
-  const kept = surveys.get(track);
+/** The last course of a track. The circles are moved and resized far more often than anything else changes. */
+const courses = new WeakMap<Track, { projection: Projection; reverse: boolean; made: Course }>();
+function knownCourse(track: Track, projection: Projection, reverse: boolean): Course {
+  const kept = courses.get(track);
   if (kept?.projection === projection && kept.reverse === reverse) return kept.made;
-  const made = survey(track, projection, reverse);
-  surveys.set(track, { projection, reverse, made });
+  const made = courseOf(track, projection, reverse);
+  courses.set(track, { projection, reverse, made });
   return made;
 }
 
 export function prepare(track: Track, projection: Projection, { reverse = false, zones = [] }: { reverse?: boolean; zones?: readonly Zone[] } = {}): Cutting {
   const total = track.lat.length;
-  const { x, y, d, z, t, clock, heart, speed, slope, starts } = surveyOf(track, projection, reverse);
+  const { x, y, d, starts } = knownCourse(track, projection, reverse);
   const fresh = new Set(starts);
 
-  // Then only what lies outside the circles. A place on the line is a number: 12.5 lies halfway between the points 12 and 13.
+  // What lies outside the circles. A place on the line is a number: 12.5 lies halfway between the points 12 and 13.
   const kept: number[] = [];
   const places: number[] = [];
   const hidden: [number, number][] = [];
@@ -292,49 +291,45 @@ export function prepare(track: Track, projection: Projection, { reverse = false,
   }
   const whole = d[total - 1];
   const count = places.length;
+  /** What lies at a place. On a point it is what the file says there, whatever its neighbours know. */
   const take = (values: ArrayLike<number>, place: number): number => {
-    const index = Math.min(total - 2, Math.floor(place));
-    return values[index] + (values[index + 1] - values[index]) * (place - index);
+    const index = Math.floor(place);
+    const share = place - index;
+    return share > 0 ? values[index] + (values[index + 1] - values[index]) * share : values[index];
   };
-  const column = <T extends Float32Array | Float64Array>(values: T | null, make: (count: number) => T): T | null => {
-    if (!values) return null;
-    const into = make(count);
-    for (let at = 0; at < count; at += 1) into[at] = take(values, places[at]);
+  const wide = (from: ArrayLike<number>, at: ArrayLike<number>): Float64Array => {
+    const into = new Float64Array(count);
+    for (let index = 0; index < count; index += 1) into[index] = take(from, at[index]);
     return into;
-  };
-  const wide = (size: number) => new Float64Array(size);
-  const narrow = (size: number) => new Float32Array(size);
-  const begin = count ? Math.floor(places[0]) + 1 : 0;
-  const before = {
-    distance: count ? take(d, places[0]) : 0,
-    time: count && t ? take(t, places[0]) : 0,
-    ascent: z && begin > 1 ? climbed(z.subarray(0, begin), starts.filter((one) => one < begin)) : 0,
   };
   const pens = new Set(kept);
   /** Counts on where the line goes on, and stands still where it was lifted. */
-  const running = (values: Float64Array): Float64Array => {
+  const running = (values: Float64Array, sign = 1): Float64Array => {
     const result = new Float64Array(count);
-    let last = count ? take(values, places[0]) : 0;
-    for (let at = 1; at < count; at += 1) {
-      const here = take(values, places[at]);
-      result[at] = result[at - 1] + (pens.has(at) ? 0 : here - last);
-      last = here;
-    }
+    for (let at = 1; at < count; at += 1) result[at] = result[at - 1] + (pens.has(at) ? 0 : Math.max(0, (values[at] - values[at - 1]) * sign));
     return result;
   };
-  const metres = running(d);
+  const metres = running(wide(d, places));
   const length = count ? metres[count - 1] : 0;
-  if (length <= 0) return { route: null, hidden, whole, before };
-  const origin = wide(count);
-  for (let at = 0; at < count; at += 1) origin[at] = reverse ? total - 1 - places[at] : places[at];
-  const heights = column(z, narrow);
-  const time = t ? running(t) : null;
+  if (length <= 0) return { route: null, hidden, whole };
+
+  // Only now are heights, times and pulse read, and only at places that may be seen: nothing that is smoothed or
+  // filled in below can carry a value out of a circle.
+  const origin = Float64Array.from(places, (place) => (reverse ? total - 1 - place : place));
+  const pieces = kept.map((from, index): Span => [from, kept[index + 1] ?? count]);
+  const narrow = (values: Float32Array | null): Float32Array | null => values && Float32Array.from(wide(values, origin));
+  const heights = complete(narrow(track.ele), metres, pieces);
+  const clock = complete(track.time && wide(track.time, origin), metres, pieces);
+  const time = clock && running(clock, reverse ? -1 : 1);
+  const duration = time && time[count - 1] > 0 ? time[count - 1] : null;
+  const t = duration === null ? null : time;
+  const z = heights && smoothed(heights, metres, 18, pieces);
   let low: number | null = null;
   let high: number | null = null;
-  if (heights) {
+  if (z) {
     low = Number.POSITIVE_INFINITY;
     high = Number.NEGATIVE_INFINITY;
-    for (const height of heights) {
+    for (const height of z) {
       low = Math.min(low, height);
       high = Math.max(high, height);
     }
@@ -342,24 +337,23 @@ export function prepare(track: Track, projection: Projection, { reverse = false,
   return {
     hidden,
     whole,
-    before,
     route: {
       count,
-      x: column(x, wide) ?? wide(count),
-      y: column(y, wide) ?? wide(count),
-      z: heights,
+      x: wide(x, places),
+      y: wide(y, places),
+      z,
       d: metres,
-      t: time,
-      clock: column(clock, wide),
+      t,
+      clock,
       origin,
-      speed: column(speed, narrow),
-      slope: column(slope, narrow),
-      heart: column(heart, narrow),
+      speed: t && change(metres, t, 12, pieces),
+      slope: z && change(z, metres, 45, pieces),
+      heart: complete(narrow(track.heart), metres, pieces),
       starts: kept,
       length,
-      duration: time && time[count - 1] > 0 ? time[count - 1] : null,
-      ascent: heights ? climbed(heights, kept) : null,
-      descent: heights ? climbed(heights.map((height) => -height), kept) : null,
+      duration,
+      ascent: z && climbed(z, kept),
+      descent: z && climbed(z.map((height) => -height), kept),
       low,
       high,
     },

@@ -15,6 +15,8 @@ import type { Made } from "./use-made";
 export type Work = { readonly what: "film" | "poster" | "frame"; readonly share: number };
 
 const wait = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
+/** How long the land and the photos of the last change may take. */
+const patience = 60_000;
 /** Passes on whole percents, and each of them once. */
 const percents = (report: (share: number) => void) => {
   let before = 0;
@@ -47,8 +49,11 @@ export function useSaving(project: Project, made: Made, output: Output, player: 
 
   /** Everything as it is now, once the land and the photos of the last change are there. */
   const settled = useCallback(async (signal?: AbortSignal) => {
-    for (let round = 0; round < 400 && !(latest.current.made.landReady && latest.current.made.photosReady); round += 1) {
+    const until = performance.now() + patience;
+    while (!(latest.current.made.landReady && latest.current.made.photosReady)) {
       signal?.throwIfAborted();
+      // Without them the file would look finished, and nobody would be told what is missing.
+      if (performance.now() > until) throw new Error("The land or the photos of the last change never came.");
       await wait(50);
     }
     return latest.current;

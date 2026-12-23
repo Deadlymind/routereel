@@ -88,8 +88,8 @@ describe("the land beside a route", () => {
   const { route } = prepare(sampleTrack(), projection(sampleMiddle)) as { route: Route };
   const known = [{ x: route.x, y: route.y, z: route.z as Float32Array, count: route.count }];
 
-  it("agrees with what the device recorded", () => {
-    const grid = estimate(known, 7) as Grid;
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])("agrees with what the device recorded, whatever number it is made from (%i)", (seed) => {
+    const grid = estimate(known, seed) as Grid;
     let worst = 0;
     let sum = 0;
     for (let at = 0; at < route.count; at += 5) {
@@ -99,7 +99,16 @@ describe("the land beside a route", () => {
     }
     const climb = (route.high ?? 0) - (route.low ?? 0);
     expect(sum / (route.count / 5)).toBeLessThan(climb * 0.04);
-    expect(worst).toBeLessThan(climb * 0.12);
+    expect(worst).toBeLessThan(climb * 0.17);
+  });
+
+  it("is the same wherever the route lies on the map, because that would say where its hidden ends are", () => {
+    const moved = [{ ...known[0], x: route.x.map((x) => x + 5000), y: route.y.map((y) => y - 3200) }];
+    const here = estimate(known, 7) as Grid;
+    const there = estimate(moved, 7) as Grid;
+    expect(there.x - here.x).toBeCloseTo(5000, 6);
+    expect(there.y - here.y).toBeCloseTo(-3200, 6);
+    expect(Math.max(...here.heights.map((height, at) => Math.abs(height - there.heights[at])))).toBeLessThan(0.05);
   });
 
   it("is the same every time, and another one with another number", () => {

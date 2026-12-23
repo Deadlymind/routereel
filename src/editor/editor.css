@@ -152,8 +152,9 @@ body:has(.editor) .k-toast {
 .stage-note {
   position: absolute;
   inset: 0;
+  overflow: auto;
   display: grid;
-  align-content: center;
+  align-content: safe center;
   justify-items: center;
   gap: 8px;
   padding: 24px;
@@ -184,7 +185,8 @@ body:has(.editor) .k-toast {
   gap: 1px 12px;
   width: max-content;
   max-width: calc(100% - 32px);
-  padding: 12px 18px 15px 15px;
+  padding-block: 12px 15px;
+  padding-inline: 15px 18px;
   background: var(--sheet);
   box-shadow: 0 0 0 1.5px var(--ink);
   line-height: 1.3;
@@ -215,23 +217,9 @@ body:has(.editor) .k-toast {
   font-weight: 600;
   color: var(--muted);
 }
-/* The saved work is being read. Should the storage of the browser never answer, the sample comes out after a while. */
+/* The saved work is being read. */
 .editor[data-opening] > :not(.stage-wait) > * {
   visibility: hidden;
-  animation: come-out 0s 3s forwards;
-}
-.editor[data-opening] > .stage-wait {
-  animation: step-back 0s 3s forwards;
-}
-@keyframes come-out {
-  to {
-    visibility: visible;
-  }
-}
-@keyframes step-back {
-  to {
-    visibility: hidden;
-  }
 }
 
 /* The way, as a ridge with the photos standing on it */
@@ -464,13 +452,17 @@ body:has(.editor) .k-toast {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+/* All in one row as long as every name stays in one piece. In some languages one word is as wide as two colours. */
 .sheets {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 8px;
 }
 .sheets label {
   position: relative;
+  flex: 1 1 44px;
+  min-width: min-content;
+  max-width: 88px;
   display: grid;
   gap: 7px;
   align-content: start;
@@ -478,8 +470,11 @@ body:has(.editor) .k-toast {
   font-size: 14px;
   line-height: 1.15;
   text-align: center;
-  overflow-wrap: anywhere;
-  hyphens: auto;
+}
+.sheets span {
+  overflow-wrap: normal;
+  word-break: keep-all;
+  hyphens: manual;
 }
 .sheets .swatch {
   width: 100%;
@@ -828,6 +823,19 @@ body:has(.editor) .k-toast {
   .stage-picture {
     box-shadow: 0 0 0 1.5px var(--ink);
   }
+  /* Where words stand instead of the picture, the desk is as high as they are. */
+  .stage:has(.stage-note) {
+    height: auto;
+    min-height: min(calc((100vw - 24px) / var(--ratio) + 24px), 38dvh);
+  }
+  .stage:has(.stage-note) .stage-picture {
+    display: none;
+  }
+  .stage-note {
+    position: static;
+    place-self: stretch;
+    padding: 6px;
+  }
   /* Room for a photo that stands on the highest summit. */
   .timeline-line {
     --side: 18px;
@@ -953,6 +961,10 @@ body:has(.editor) .k-toast {
     bottom: var(--k-toast-bottom);
     inset-inline-end: 0;
     align-items: center;
+  }
+  /* Two of them in full would reach into the picture. The older ones keep to their first sentence. */
+  body:has(.editor) .k-toast:not(:last-child) .k-toast-more {
+    display: none;
   }
 }
 /* Two rows on a phone. The upper one leaves with the page. */

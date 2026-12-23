@@ -21,6 +21,8 @@ export type Projection = {
   /** Metres east and south of the middle of the map. */
   readonly flat: (lat: number, lon: number) => readonly [x: number, y: number];
   readonly globe: (x: number, y: number) => Spot;
+  /** How long a metre at this latitude is on the map: one near its middle, more towards the poles, less towards the equator. */
+  readonly metre: (lat: number) => number;
 };
 
 /** Mercator, scaled so that a metre near the middle of the map is a metre. It keeps the shape of every bend. */
@@ -32,6 +34,7 @@ export function projection(middle: Spot): Projection {
   return {
     flat: (lat, lon) => [wrap(lon - middle.lon) * across, -(tall(lat) - start) * earth * shrink],
     globe: (x, y) => ({ lat: (2 * Math.atan(Math.exp(start - y / (earth * shrink))) - Math.PI / 2) / rad, lon: wrap(middle.lon + x / across) }),
+    metre: (lat) => shrink / Math.cos(clamp(lat, -89.5, 89.5) * rad),
   };
 }
 

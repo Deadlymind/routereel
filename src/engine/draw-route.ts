@@ -2,7 +2,7 @@
 import { type Box, onScreen, type View } from "./camera";
 import { pinBox } from "./draw-photos";
 import { clamp, farOf, soft } from "./numbers";
-import { type Scene, type Sign, spotOn, stretches, type Trace } from "./scene";
+import { closer, type Scene, type Sign, spotOn, stretches, type Trace } from "./scene";
 import { blend } from "./sheets";
 import { outline, polygon, still, type Surface } from "./surface";
 
@@ -163,8 +163,40 @@ export function nameBox(surface: Surface, { words }: Scene, sign: Sign, view: Vi
 /** How far a point is from a box. Inside it the distance is below nought. */
 const apart = (box: Box, x: number, y: number): number => Math.max(box.x - x, x - box.x - box.width, box.y - y, y - box.y - box.height);
 
+type Point = readonly [x: number, y: number];
+/** How far apart, in units, the points are at which a name is asked whether the way runs under it. */
+const pace = 6;
+
+/** The ways as lines on the picture: the own one and that of a rival. */
+const waysOn = (view: View, { trace, rival }: Scene) => (rival ? [trace, rival.trace] : [trace]).map(({ count, x, y, z, starts }) => ({ starts, points: Array.from({ length: count }, (_, at): Point => onScreen(view, { x: x[at], y: y[at], z: z[at] })) }));
+
+/** The parts of the ways that come into a box, as points that lie `step` apart. */
+function wayIn(ways: ReturnType<typeof waysOn>, box: Box, step: number): Point[] {
+  const right = box.x + box.width;
+  const bottom = box.y + box.height;
+  const found: Point[] = [];
+  for (const { starts, points } of ways) {
+    for (let at = 1; at < points.length; at += 1) {
+      if (starts.has(at)) continue;
+      const [ax, ay] = points[at - 1];
+      const [bx, by] = points[at];
+      if ((ax < box.x && bx < box.x) || (ax > right && bx > right) || (ay < box.y && by < box.y) || (ay > bottom && by > bottom)) continue;
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+      for (let part = 0; part < steps; part += 1) {
+        const x = ax + ((bx - ax) * part) / steps;
+        const y = ay + ((by - ay) * part) / steps;
+        const last = found[found.length - 1];
+        // A device that writes every second leaves points closer together than that.
+        if (last && Math.hypot(last[0] - x, last[1] - y) < step * 0.75) continue;
+        if (x > box.x && x < right && y > box.y && y < bottom) found.push([x, y]);
+      }
+    }
+  }
+  return found;
+}
+
 /** How much of the way lies under a name whose upper left corner is here. */
-function crossings(way: readonly (readonly [number, number])[], { wide, tall, size, widths }: Pick<ReturnType<typeof nameBox>, "wide" | "tall" | "size" | "widths">, [left, top]: readonly [number, number], align: "left" | "right" | "center", rim: number): number {
+function crossings(way: readonly Point[], { wide, tall, size, widths }: Pick<ReturnType<typeof nameBox>, "wide" | "tall" | "size" | "widths">, [left, top]: readonly [number, number], align: "left" | "right" | "center", rim: number): number {
   // The height below a name is mostly shorter than the name, and the corner beside it is free.
   const lines = widths.flatMap((width, line): Box[] => (width > 0 ? [{ x: align === "left" ? left : left + (wide - width) * (align === "right" ? 1 : 0.5), y: top + line * size, width, height: line ? tall - size : size }] : []));
   const whole: Box = { x: left, y: top, width: wide, height: tall };
@@ -177,11 +209,23 @@ function crossings(way: readonly (readonly [number, number])[], { wide, tall, si
     // A line that touches the edge of a name is no harm. One that runs through the letters is.
     if (near < rim) sum += near < 0 ? 0.8 + 2.4 * clamp(-near / (rim * 1.2)) : 0.5;
   }
-  return sum;
+  return sum / 2;
 }
 
 /** From this close to the edge of the picture on, a name fades out. Where it is drawn in full, it stands further in. */
 const edge = 31;
+
+export type Placing = {
+  /** What no name may cover. */
+  readonly avoid?: readonly Box[];
+  /** Leaves out a name for which there is no room. */
+  readonly strict?: boolean;
+  /** Where the names stood before, and how much it is worth to leave them there. */
+  readonly before?: readonly (Side | null)[];
+  readonly stay?: number;
+  /** False while the camera moves over the land: then the edges of the picture are now here and now there. */
+  readonly edges?: boolean;
+};
 
 /**
  * Finds a side for every name: inside the picture, off everything in `avoid`,
@@ -189,14 +233,13 @@ const edge = 31;
  * once for the whole film, because names that hop from side to side are worse
  * than a tight spot. A name on the route can still be read, one letter under a
  * photo spoils it: no number of crossings weighs as much as a photo. The longest
- * names fit into the fewest places, so they choose first. Only the map as it is
- * seen whole counts: from close by, the route can still run through a name.
+ * names fit into the fewest places, so they choose first.
  */
-export function placeNames(surface: Surface, scene: Scene, view: View, lettering: Lettering, avoid: readonly Box[], strict = false, before: readonly (Side | null)[] = []): (Side | null)[] {
+export function placeNames(surface: Surface, scene: Scene, view: View, lettering: Lettering, { avoid = [], strict = false, before = [], stay = 12, edges = true }: Placing = {}): (Side | null)[] {
   const { unit } = lettering;
-  const { rail, route, land, signs, look } = scene;
+  const { rail, signs, look } = scene;
   const [middle] = onScreen(view, { x: rail.x.reduce((sum, x) => sum + x, 0) / rail.x.length, y: 0, z: scene.pose.base });
-  const way = signs.length ? Array.from({ length: 240 }, (_, index) => onScreen(view, spotOn(route, land, (route.length * index) / 239))) : [];
+  const ways = signs.length ? waysOn(view, scene) : [];
   const pins = scene.prints.map((print) => pinBox(view, print, unit));
   const marks = look.marks ? marksOn(view, scene, unit) : [];
   const taken: Box[] = [];
@@ -211,15 +254,16 @@ export function placeNames(surface: Surface, scene: Scene, view: View, lettering
     if (signs[index].kind === "water") continue;
     const { x: atX, y: atY, wide, tall } = sizes[index];
     const area = wide * tall || 1;
+    const way = wayIn(ways, { x: atX - wide - 60 * unit, y: atY - tall - 60 * unit, width: (wide + 60 * unit) * 2, height: (tall + 60 * unit) * 2 }, pace * unit);
     const [away, higher]: Stand[] = atX >= middle ? ["right", "upright"] : ["left", "upleft"];
     let best: Side | null = away;
     let least = Number.POSITIVE_INFINITY;
     for (const side of Object.keys(stands) as Stand[]) {
       const corner = cornerOf(side, atX, atY, wide, tall, unit);
       const [left, top] = corner;
-      const over = Math.max(0, inset - left, left + wide + inset - surface.width) + Math.max(0, inset - top, top + tall + inset - surface.height);
+      const over = edges ? Math.max(0, inset - left, left + wide + inset - surface.width) + Math.max(0, inset - top, top + tall + inset - surface.height) : 0;
       let cost = side === away ? 0 : side === higher ? 9 : stands[side].cost;
-      if (before[index] === side) cost -= 12;
+      if (before[index] === side) cost -= stay;
       if (over > 0) cost += 1000 + over / unit;
       for (const box of avoid) if (shared(box, left - rim, top - rim, wide + rim * 2, tall + rim * 2) > 0) cost += 600 + (shared(box, left, top, wide, tall) / area) * 300;
       for (const box of taken) if (shared(box, left, top, wide, tall) > 0) cost += 220 + (shared(box, left, top, wide, tall) / area) * 300;
@@ -244,16 +288,31 @@ export function placeNames(surface: Surface, scene: Scene, view: View, lettering
   return sides;
 }
 
+/**
+ * The sides once more, for the camera that follows the marker. From close by the
+ * same land lies further apart while the names stay as large as they are: a side
+ * that was free may now lie on the way. Most names keep theirs, and the others
+ * change it once, while the camera moves.
+ */
+export const placeNamesNear = (surface: Surface, scene: Scene, whole: View, lettering: Lettering, sides: readonly (Side | null)[]): readonly (Side | null)[] =>
+  scene.look.camera === "follow" ? placeNames(surface, scene, closer(whole, scene), lettering, { before: sides, stay: 30, edges: false }) : sides;
+
 /** Something that lies on top of the map. Names step back from it, as far as it has come, and are gone when it reaches `depth` units into them. */
 export type Cover = { readonly box: Box; readonly share: number; readonly depth: number };
 
+/** Where the names stand: seen from afar, from close by, and how close the camera is. */
+export type Places = { readonly far: readonly (Side | null)[]; readonly near?: readonly (Side | null)[]; readonly close?: number };
+
 /** Names of places, with the symbol of what they are. */
-export function drawSigns(surface: Surface, scene: Scene, view: View, lettering: Lettering, sides: readonly (Side | null)[], covers: readonly Cover[] = []): void {
+export function drawSigns(surface: Surface, scene: Scene, view: View, lettering: Lettering, { far, near = far, close = 0 }: Places, covers: readonly Cover[] = []): void {
   const { unit } = lettering;
   const { sheet, signs } = scene;
   const taken: Box[] = [];
   signs.forEach((sign, index) => {
-    const side = sides[index] ?? null;
+    // A name that changes its side is gone before it comes back there. Nobody sees it twice.
+    const moves = near[index] !== far[index];
+    const side = (moves && close > 0.5 ? near : far)[index] ?? null;
+    const there = moves ? soft(Math.abs(close * 2 - 1)) : 1;
     const { x, y, left, top, wide, tall, size, weight, height, water, align } = nameBox(surface, scene, sign, view, lettering, side ?? "right");
     if (x < -60 * unit || y < -40 * unit || x > surface.width + 60 * unit || y > surface.height + 40 * unit) return;
     if (taken.some((box) => left < box.x + box.width && left + wide > box.x && top < box.y + box.height && top + tall > box.y)) return;
@@ -261,7 +320,7 @@ export function drawSigns(surface: Surface, scene: Scene, view: View, lettering:
     // A name that is about to leave the picture or to run under the title or a photo is gone before it is cut. Half a word looks like a mistake.
     const inset = edge * unit;
     const out = Math.max(inset - left, left + wide + inset - surface.width, inset - top, top + tall + inset - surface.height);
-    let alpha = 1 - soft(out / (27 * unit));
+    let alpha = there * (1 - soft(out / (27 * unit)));
     for (const { box, share, depth } of covers) alpha *= 1 - share * soft(Math.min(box.x + box.width - left, left + wide - box.x, box.y + box.height - top, top + tall - box.y) / (depth * unit));
     if (!side || alpha < 0.02) return;
     taken.push({ x: left, y: top, width: wide, height: tall });

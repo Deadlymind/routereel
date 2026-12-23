@@ -1,25 +1,12 @@
 // The journeys this app is for: open a route, change something, take a file home.
-import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
-import { type Download, expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { choose, editor, main, open, pixels, placeOf, rested, ridge, saved, stageAtRest, tab } from "./editor";
 import { gpx, hill, metresBetween, photo, pointsOf, setOut, zip } from "./files";
+import { lay } from "./film";
 import type { Sample } from "./samples";
 import { overflow, settle, shoot, watch } from "./site";
 
-const ridge = (page: Page) => page.getByRole("slider", { name: "Place on the route" });
-const placeOf = async (page: Page) => Number(await ridge(page).getAttribute("aria-valuenow"));
-const main = (page: Page, name: "Save video" | "Save poster" = "Save video") => page.getByRole("button", { name, exact: true });
-const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
-
-/** Opens the editor and waits until the land is there and the marker has come to rest. */
-async function editor(page: Page, address = "/editor/"): Promise<void> {
-  await page.goto(address);
-  await rested(page);
-}
-async function rested(page: Page): Promise<void> {
-  await expect(main(page)).toBeEnabled({ timeout: 20_000 });
-  await expect(ridge(page)).toHaveAttribute("aria-valuenow", "36", { timeout: 20_000 });
-}
 /** From the next page on, writes down which work and which shape can be seen, from the first frame. */
 async function noteOpenings(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -38,35 +25,32 @@ async function noteOpenings(page: Page): Promise<void> {
   });
 }
 const openings = (page: Page) => page.evaluate(() => (window as unknown as { openings: string[] }).openings);
-async function choose(page: Page, button: Locator, ...files: Sample[]): Promise<void> {
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button.click()]);
-  await chooser.setFiles(files);
-}
-const open = async (page: Page, file: Sample) => choose(page, page.getByRole("button", { name: "Open GPS file" }).first(), file);
-async function saved(page: Page, act: () => Promise<unknown>): Promise<{ name: string; bytes: Buffer }> {
-  const [download] = (await Promise.all([page.waitForEvent("download", { timeout: 100_000 }), act()])) as [Download, unknown];
-  return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
-}
-/** What a canvas shows, as a number that changes with every pixel. */
-const pixels = (canvas: Locator) =>
-  canvas.evaluate((canvas: HTMLCanvasElement) => {
-    const { data } = (canvas.getContext("2d") as CanvasRenderingContext2D).getImageData(0, 0, canvas.width, canvas.height);
-    let sum = 0;
-    for (let at = 0; at < data.length; at += 4) sum = (sum * 31 + data[at] * 7 + data[at + 1] * 3 + data[at + 2]) % 1_000_000_007;
-    return sum;
+/** From the next page on, the storage of the browser takes every question and never answers. Some private windows and broken profiles are like that. */
+const silence = (page: Page) =>
+  page.addInitScript(() => {
+    IDBFactory.prototype.open = () => new EventTarget() as IDBOpenDBRequest;
   });
-
-/** The same, once the land is drawn in full and the photos are on the map. */
+/** Under which names this browser keeps something of the app. */
+const held = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string[]>((done, fail) => {
+        const request = indexedDB.open("loadout");
+        request.onerror = () => fail(request.error);
+        request.onsuccess = () => {
+          const keys = request.result.transaction("drafts").objectStore("drafts").getAllKeys();
+          keys.onerror = () => fail(keys.error);
+          keys.onsuccess = () => {
+            request.result.close();
+            done(keys.result.map(String).filter((key) => key.startsWith("routereel")));
+          };
+        };
+      }),
+  );
+/** What the stage shows, once the photos of the sample are on the map as well. */
 async function picture(page: Page): Promise<number> {
   await expect(page.locator(".post canvas")).toHaveCount(3);
-  let last = -1;
-  for (let calm = 0; calm < 4; ) {
-    const now = await pixels(page.locator(".stage-picture"));
-    calm = now === last ? calm + 1 : 0;
-    last = now;
-    await page.waitForTimeout(150);
-  }
-  return last;
+  return stageAtRest(page);
 }
 
 /** The dark band of the colours called "Meadow". */
@@ -74,11 +58,11 @@ const forest = [30, 59, 47];
 /** Plays a film in the page and reports its size, its length and what can be seen at some of its moments. */
 async function watchFilm(page: Page, film: Buffer, type: string, moments: number[]) {
   await page.evaluate(
-    async ({ data, kind }) => {
+    async ({ address, kind }) => {
       const video = document.createElement("video");
       video.muted = true;
       video.id = "film";
-      video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (sign) => sign.charCodeAt(0))], { type: kind }));
+      video.src = URL.createObjectURL(new Blob([await (await fetch(address)).arrayBuffer()], { type: kind }));
       video.style.cssText = "position:fixed;inset:0;margin:auto;max-width:100%;max-height:100%;z-index:2147483647;background:#777";
       document.body.append(video);
       await new Promise((done, fail) => {
@@ -86,7 +70,7 @@ async function watchFilm(page: Page, film: Buffer, type: string, moments: number
         video.onerror = () => fail(new Error(video.error?.message ?? "The film does not play"));
       });
     },
-    { data: film.toString("base64"), kind: type },
+    { address: await lay(page, film), kind: type },
   );
   const seen = [];
   for (const [index, moment] of moments.entries()) {
@@ -206,6 +190,20 @@ test.describe("the home page", () => {
     await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
     await expect(page.getByRole("button", { name: "200 m around start and finish hidden" })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Hide where the route begins and ends" })).toBeChecked();
+  });
+
+  test("says so when the storage of the browser does not answer, and opens the sample all the same", async ({ page }) => {
+    await silence(page);
+    await page.goto("/");
+    await settle(page);
+    await choose(page, page.getByRole("button", { name: "Open a GPS file" }).first(), gpx(hill()));
+    await expect(page.getByText("This browser refuses to store anything, so the file cannot be handed to the editor.")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Open the editor and choose the file there.")).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/");
+    await page.getByRole("button", { name: "Open this route in the editor" }).click();
+    await page.waitForURL("**/editor/", { timeout: 15_000 });
+    await expect(page.locator(".bar-name strong")).toHaveText("Sample trail", { timeout: 15_000 });
+    await expect(main(page)).toBeEnabled({ timeout: 20_000 });
   });
 });
 
@@ -618,6 +616,25 @@ test.describe("the editor", () => {
     expect(problems).toEqual([]);
   });
 
+  test("works without the storage of the browser, and says that it keeps nothing", async ({ page }) => {
+    const problems = watch(page);
+    await silence(page);
+    await page.goto("/editor/");
+    const begin = Date.now();
+    await open(page, gpx(hill()));
+    await expect(page.getByText("over-the-hill.gpx is open.")).toBeVisible();
+    expect(Date.now() - begin).toBeLessThan(9000);
+    await rested(page);
+    await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
+    await expect(page.getByText("This browser keeps nothing. Save before you leave.")).toBeVisible();
+    await shoot(page, "app-silent-storage");
+    await tab(page, "Text").click();
+    await page.getByRole("textbox", { name: "Title" }).fill("Kept by nobody");
+    const { name } = await saved(page, () => page.getByRole("button", { name: "Save frame as PNG" }).click());
+    expect(name).toBe("Kept by nobody.png");
+    expect(problems).toEqual([]);
+  });
+
   test("can be used with the keyboard alone", async ({ page }) => {
     await editor(page);
     await ridge(page).focus();
@@ -732,6 +749,27 @@ test.describe("on a phone", () => {
     await shoot(page, "app-phone-own");
     expect(problems).toEqual([]);
   });
+
+  test("leaves the picture in sight when there are two messages", async ({ page }) => {
+    await editor(page);
+    const photos = [await photo(page, "one.jpg", "#7a5c3e"), await photo(page, "two.jpg", "#3e7a5c"), await photo(page, "three.jpg", "#5c3e7a")];
+    await open(page, gpx(hill()));
+    await expect(page.getByText("over-the-hill.gpx is open.")).toBeVisible();
+    await tab(page, "Photos").tap();
+    await choose(page, page.getByRole("button", { name: "Add photos" }), ...photos);
+    // Three photos without a place are one message, and the older one is cut to its first sentence.
+    const messages = page.locator(".k-toast");
+    await expect(messages).toHaveCount(2);
+    await expect(messages.last()).toContainText("3 photos do not say where they were taken.");
+    await expect(messages.last()).toContainText("They stand where the marker was.");
+    await expect(messages.first().getByText("Everything within")).toBeHidden();
+    await settle(page, 600);
+    await shoot(page, "app-phone-messages");
+    const [shown, first, last] = await page.evaluate(() => [".stage-picture", ".k-toast:first-child", ".k-toast:last-child"].map((one) => (document.querySelector(one) as HTMLElement).getBoundingClientRect().toJSON()));
+    const covered = Math.max(0, shown.bottom - Math.min(first.top, last.top)) / shown.height;
+    console.log(`Two messages are ${Math.round(last.bottom - first.top)} px high and cover ${Math.round(covered * 100)} % of the picture`);
+    expect(covered).toBeLessThan(0.2);
+  });
 });
 
 test.describe("the other pages", () => {
@@ -759,6 +797,35 @@ test.describe("the other pages", () => {
     await editor(page);
     await expect(page.locator(".bar-name strong")).toHaveText("Sample trail");
     expect(problems).toEqual([]);
+  });
+
+  test("clear the work of every tab, and bring back all of it", async ({ page, context }) => {
+    const title = (one: Page) => one.getByRole("textbox", { name: "Title" });
+    const other = await context.newPage();
+    for (const one of [page, other]) {
+      await editor(one);
+      await tab(one, "Text").click();
+    }
+    for (const [one, text] of [
+      [page, "The first tab"],
+      [other, "The second tab"],
+    ] as const) {
+      await title(one).fill(text);
+      await expect(one.getByText("Kept in this browser")).toBeVisible();
+    }
+    await other.close();
+    await page.goto("/privacy/");
+    await page.getByRole("button", { name: "Clear saved work" }).click();
+    await expect(page.getByText("At the moment, no work is kept in this browser.")).toBeVisible();
+    expect(await held(page)).toEqual([]);
+    await page.locator(".k-toast").getByRole("button", { name: "Undo" }).click();
+    await expect(page.locator(".kept-here strong")).toHaveText("Sample trail");
+    expect(await held(page)).toEqual(["routereel-work", "routereel-work~other"]);
+    await editor(page);
+    await tab(page, "Text").click();
+    await expect(title(page)).toHaveValue("The second tab");
+    await page.getByRole("button", { name: "Show the other one" }).click();
+    await expect(title(page)).toHaveValue("The first tab");
   });
 
   test("guess other mountains around the same heights", async ({ page }) => {
@@ -806,6 +873,27 @@ test.describe("the look of it", () => {
       await shoot(page, `app-poster-${scheme}`);
     });
   }
+
+  test("has its header in the order of all Loadout apps", async ({ page }) => {
+    const order = () =>
+      page.locator(".site-head").evaluate((head) =>
+        [...head.querySelectorAll<HTMLElement>("a, button, select")]
+          .filter((one) => one.checkVisibility())
+          .sort((one, two) => one.getBoundingClientRect().left - two.getBoundingClientRect().left)
+          .map((one) => one.getAttribute("aria-label") ?? one.textContent?.trim()),
+      );
+    await page.goto("/");
+    await settle(page);
+    expect(await order()).toEqual(["RouteReel", "Editor", "How it works", "FAQ", "Privacy", "Classic design", "Language", "Toggle theme", "All Loadout apps"]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    expect(await order()).toEqual(["RouteReel", "Language", "Toggle theme", "Menu", "All Loadout apps"]);
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    const rows = await page.getByRole("dialog", { name: "Menu" }).getByRole("link").evaluateAll((all) => all.map((one) => ({ name: one.textContent?.trim(), size: Number.parseFloat(getComputedStyle(one).fontSize) })));
+    expect(rows.map(({ name }) => name)).toEqual(["Home", "Editor", "How it works", "FAQ", "Privacy", "Classic design"]);
+    for (const { size } of rows) expect(size).toBeGreaterThanOrEqual(14.5);
+    await shoot(page, "app-menu");
+  });
 
   test("fits into every window between a phone and a desk", async ({ page }) => {
     await editor(page);

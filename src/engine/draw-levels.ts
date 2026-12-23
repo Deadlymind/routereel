@@ -5,7 +5,7 @@ import { overlap, pinBox } from "./draw-photos";
 import { type Cover, type Lettering, nameBox, type Side } from "./draw-route";
 import type { Label } from "./land";
 import { soft } from "./numbers";
-import { hiddenBehind, type Scene } from "./scene";
+import { closer, hiddenBehind, type Scene } from "./scene";
 import { levelInk, tint } from "./sheets";
 import type { Surface } from "./surface";
 
@@ -104,11 +104,11 @@ function readable(surface: Surface, scene: Scene, view: View, lettering: Letteri
 /** A height with room around it: where the whole route is shown, where the camera is close, or in both cases. */
 export type Level = { readonly label: Label; readonly far: boolean; readonly near: boolean };
 
-export function levelsFor(surface: Surface, scene: Scene, whole: View, lettering: Lettering, sides: readonly (Side | null)[], covers: readonly Box[]): Level[] {
+export function levelsFor(surface: Surface, scene: Scene, whole: View, lettering: Lettering, sides: readonly (Side | null)[], covers: readonly Box[], nearSides = sides): Level[] {
   const { land, look } = scene;
   if (!land || !look.lines) return [];
   const far = readable(surface, scene, whole, lettering, sides, covers);
-  const near = look.camera === "follow" ? readable(surface, scene, { ...whole, scale: whole.scale * look.zoom }, lettering, sides) : far;
+  const near = look.camera === "follow" ? readable(surface, scene, closer(whole, scene), lettering, nearSides) : far;
   return land.labels.map((label) => ({ label, far: far.has(label), near: near.has(label) })).filter((level) => level.far || level.near);
 }
 

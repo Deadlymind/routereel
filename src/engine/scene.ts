@@ -269,11 +269,14 @@ const spots = (trace: Trace): Place[] => {
 /** The view that shows the whole route inside a part of the picture. */
 export const wholeView = (scene: Scene, box: Box): View => fit([...spots(scene.trace), ...(scene.rival ? spots(scene.rival.trace) : [])], box, scene.pose);
 
+/** The whole view from as near as the camera comes. How things lie to each other is the same all along the way. */
+export const closer = (whole: View, { look }: Pick<Scene, "look">): View => ({ ...whole, scale: whole.scale * look.zoom });
+
 /** Where the camera is at one moment of the film. */
 export function viewAt(scene: Scene, box: Box, tick: Pick<Tick, "metres" | "close">, whole = wholeView(scene, box)): View {
   if (scene.look.camera === "whole" || tick.close <= 0) return whole;
   const target = railAt(scene, tick.metres);
-  const near = aim(scene.pose, whole.scale * scene.look.zoom, target, box.x + box.width / 2, box.y + box.height / 2);
+  const near = aim(scene.pose, closer(whole, scene).scale, target, box.x + box.width / 2, box.y + box.height / 2);
   return between(whole, near, tick.close, target);
 }
 

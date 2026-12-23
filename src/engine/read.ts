@@ -8,7 +8,11 @@ import { inflate, isZip, unzip } from "./zip";
 export const largestFile = 25 * 1024 * 1024;
 
 const number = (text: string | undefined): number => (text !== undefined && /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*$/i.test(text) ? Number(text) : Number.NaN);
-const seconds = (text: string): number => Date.parse(text.trim()) / 1000;
+/** A time without a zone is meant as world time. Read as the time of this computer it would change from one browser to the next. */
+const seconds = (text: string): number => {
+  const said = text.trim().replace(/^(\d{4}-\d\d-\d\d)\s+(?=\d)/, "$1T");
+  return Date.parse(/T\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(said) ? `${said}Z` : said) / 1000;
+};
 
 /** The height of a named place. Many programs write a nought when they do not know it. */
 const heightOf = (value: number | undefined): Pick<Stop, "ele"> => (value && Number.isFinite(value) ? { ele: value } : {});
@@ -140,24 +144,30 @@ export function readGeoJson(text: string): TrackFile {
   }
   const tracks: Track[] = [];
   const stops: Stop[] = [];
-  const position = (value: unknown): [number, number, number | undefined] => {
-    if (!Array.isArray(value) || value.length < 2 || !value.every((one) => typeof one === "number" && Number.isFinite(one))) throw new ToolError("This track contains invalid coordinates.");
-    return [value[0], value[1], value[2]];
-  };
+  /** Longitude, latitude and height, or null when this is no position. */
+  const position = (value: unknown): [number, number, number | undefined] | null => (Array.isArray(value) && value.length >= 2 && value.every((one) => typeof one === "number" && Number.isFinite(one)) ? [value[0], value[1], value[2]] : null);
   const read = (value: unknown, properties: Json, depth: number): void => {
     if (depth > 32) throw damaged();
     if (!isObject(value)) return;
     const label = typeof properties.name === "string" ? properties.name : typeof properties.title === "string" ? properties.title : "";
-    const lines = (all: readonly unknown[], times: unknown) => {
+    // What a program knows about every point stands beside the line, and two names for it are in use.
+    const beside: Json = isObject(properties.coordinateProperties) ? properties.coordinateProperties : {};
+    const lines = (all: readonly unknown[]) => {
       const track = new TrackBuilder(label);
+      const listed = (values: unknown, piece: number): readonly unknown[] => {
+        const own: unknown = Array.isArray(values) ? (all.length === 1 && !Array.isArray(values[0]) ? values : values[piece]) : null;
+        return Array.isArray(own) ? own : [];
+      };
       all.forEach((line, piece) => {
         if (!Array.isArray(line) || line.length > 250_000) throw new ToolError("Choose a track with 2 to 250,000 points.");
-        const stamps = Array.isArray(times) ? (all.length === 1 && !Array.isArray(times[0]) ? times : times[piece]) : undefined;
+        const stamps = listed(beside.times ?? properties.coordTimes, piece);
+        const beats = listed(beside.heart ?? beside.heartRates ?? properties.heartRates, piece);
         track.pause();
         line.forEach((entry: unknown, index: number) => {
-          const [lon, lat, ele] = position(entry);
-          const stamp: unknown = Array.isArray(stamps) ? stamps[index] : undefined;
-          track.add(lat, lon, ele, typeof stamp === "string" ? seconds(stamp) : Number.NaN);
+          const [lon, lat, ele] = position(entry) ?? [Number.NaN, Number.NaN, undefined];
+          const stamp = stamps[index];
+          const beat = beats[index];
+          track.add(lat, lon, ele, typeof stamp === "string" ? seconds(stamp) : Number.NaN, typeof beat === "number" ? beat : Number.NaN);
         });
       });
       const built = track.build();
@@ -166,11 +176,11 @@ export function readGeoJson(text: string): TrackFile {
     if (value.type === "FeatureCollection" && Array.isArray(value.features)) for (const feature of value.features) read(feature, {}, depth + 1);
     else if (value.type === "Feature") read(value.geometry, isObject(value.properties) ? value.properties : {}, depth + 1);
     else if (value.type === "GeometryCollection" && Array.isArray(value.geometries)) for (const geometry of value.geometries) read(geometry, properties, depth + 1);
-    else if (value.type === "MultiLineString" && Array.isArray(value.coordinates)) lines(value.coordinates, properties.coordTimes);
-    else if (value.type === "LineString") lines([value.coordinates], properties.coordTimes);
+    else if (value.type === "MultiLineString" && Array.isArray(value.coordinates)) lines(value.coordinates);
+    else if (value.type === "LineString") lines([value.coordinates]);
     else if (value.type === "Point" && label) {
-      const [lon, lat, ele] = position(value.coordinates);
-      stops.push({ lat, lon, name: label.slice(0, 60), kind: kindOf(typeof properties.natural === "string" ? properties.natural : ""), ...heightOf(ele) });
+      const place = position(value.coordinates);
+      if (place) stops.push({ lat: place[1], lon: place[0], name: label.slice(0, 60), kind: kindOf(typeof properties.natural === "string" ? properties.natural : ""), ...heightOf(place[2]) });
     }
   };
   read(root, {}, 0);
@@ -191,9 +201,30 @@ export const breathe = (): Promise<void> => new Promise((done) => {
 const mostUnpacked = largestFile * 4;
 const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
 
+/** How the letters of a file are written: a mark at its beginning says so, or the first line of an XML file, and otherwise it is UTF-8. */
+function lettersOf(bytes: Uint8Array): string {
+  const [first, second] = bytes;
+  if ((first === 0xff && second === 0xfe) || (first === 0x3c && second === 0)) return "utf-16le";
+  if ((first === 0xfe && second === 0xff) || (first === 0 && second === 0x3c)) return "utf-16be";
+  const said = /^\s*<\?xml\s[^>]*?encoding\s*=\s*["']([\w.:-]+)["']/i.exec(new TextDecoder("latin1").decode(bytes.subarray(0, 200)))?.[1];
+  // If this could be read at all, two bytes for every letter it is not, whatever the line claims.
+  return said && !/utf-?16|ucs-?2/i.test(said) ? said : "utf-8";
+}
+
+function textOf(bytes: Uint8Array): string {
+  let decoder: TextDecoder;
+  try {
+    decoder = new TextDecoder(lettersOf(bytes));
+  } catch {
+    // A name no browser knows.
+    decoder = new TextDecoder();
+  }
+  return decoder.decode(bytes).trim();
+}
+
 async function readBytes(bytes: Uint8Array, onProgress?: (share: number) => void): Promise<TrackFile> {
   if (isFit(bytes)) return readFit(bytes);
-  const text = new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : "utf-8").decode(bytes).trim();
+  const text = textOf(bytes);
   if (text.startsWith("{")) return readGeoJson(text);
   if (!text.startsWith("<")) throw new ToolError("Choose a GPX, TCX, KML, GeoJSON or FIT file with a route.");
   const work = readXml(text);

@@ -68,8 +68,24 @@ export function shortName(name: string, most: number = limits.runner): string {
   return signs.length <= most ? signs.join("") : `${signs.slice(0, most - 1).join("").replace(/\s+\S*$/, "")}…`;
 }
 
-/** The same file always gets the same land. */
-const seedOf = ({ lat, lon }: Track): number => Math.floor(Math.abs(lat[0] * 7919 + lon[0] * 104_729 + lat.length)) % 9973;
+/**
+ * The same file always gets the same land. The number comes from the point farthest from both ends: made from the
+ * first one, it would carry a trace of the front door into the hills of the video.
+ */
+function seedOf({ lat, lon }: Track): number {
+  const last = lat.length - 1;
+  const [start, finish] = [0, last].map((at) => ({ lat: lat[at], lon: lon[at] }));
+  let best = 0;
+  let farthest = -1;
+  for (let at = 0; at <= last; at += 1) {
+    const here = { lat: lat[at], lon: lon[at] };
+    const away = Math.min(distance(start, here), distance(finish, here));
+    if (away <= farthest) continue;
+    farthest = away;
+    best = at;
+  }
+  return Math.floor(Math.abs(lat[best] * 7919 + lon[best] * 104_729)) % 9973;
+}
 
 /** A new project for a file. How the picture looks is kept from the one before; what belongs to the route begins anew. */
 export function newProject(file: TrackFile, name: string, before?: Project): Project {

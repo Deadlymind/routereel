@@ -68,6 +68,49 @@ describe("GPX", () => {
     await expect(open("hello", "a.txt")).rejects.toThrow("Choose a GPX");
   });
 
+  it("leaves out a damaged point and keeps the hundred others", async () => {
+    const points = Array.from({ length: 100 }, (_, at) => point(47 + at / 1000, 8));
+    for (const broken of [point(Number.NaN, 8), '<trkpt lat="" lon="8"/>', point(147, 8, "<ele>900</ele>")]) {
+      const track = only(await open(gpx(`<trk><trkseg>${points.slice(0, 40).join("")}${broken}${points.slice(40).join("")}</trkseg></trk>`)));
+      expect(track.lat).toHaveLength(100);
+      expect(track.pieces).toEqual([0]);
+      // What the file says about the point that is left out is not told of its neighbour.
+      expect(track.ele).toBeNull();
+    }
+  });
+
+  it("does not walk to the coast of Africa when a device had not found itself yet", async () => {
+    const lost = point(0, 0, "<ele>0</ele>");
+    const tour = Array.from({ length: 50 }, (_, at) => point(47 + at / 1000, 8, "<ele>500</ele>")).join("");
+    const file = await open(gpx(`<trk><trkseg>${lost}${lost}${tour}${lost}</trkseg></trk>`));
+    expect(only(file).lat).toHaveLength(50);
+    expect(measure(only(file)).length).toBeLessThan(6000);
+    // Whoever is really there may cross the equator where the counting begins.
+    const sea = Array.from({ length: 21 }, (_, at) => point((at - 10) / 100, 0)).join("");
+    expect(only(await open(gpx(`<trk><trkseg>${sea}</trkseg></trk>`))).lat).toHaveLength(21);
+  });
+
+  it("takes a time without a zone for world time, whatever this computer thinks", async () => {
+    const at = (time: string) => point(47, 8 + Number(time.slice(-2)) / 1000, `<time>${time}</time>`);
+    for (const [first, last] of [["2026-05-01T08:00:00", "2026-05-01T09:30:59"], ["2026-05-01 08:00:00", "2026-05-01 09:30:59"]]) {
+      const { time } = only(await open(gpx(`<trk><trkseg>${at(first)}${at(last)}</trkseg></trk>`)));
+      expect([...(time ?? [])]).toEqual([Date.UTC(2026, 4, 1, 8) / 1000, Date.UTC(2026, 4, 1, 9, 30, 59) / 1000]);
+    }
+    const { time } = only(await open(gpx(`<trk><trkseg>${point(47, 8, "<time>2026-05-01T08:00:00+02:00</time>")}${point(47, 8.1)}</trkseg></trk>`)));
+    expect(time?.[0]).toBe(Date.UTC(2026, 4, 1, 6) / 1000);
+  });
+
+  it("reads the letters the way the file says they are written", async () => {
+    const tour = (first: string, name = "Grüne Hütte") => `${first}<gpx><trk><name>${name}</name><trkseg>${point(1, 1)}${point(1, 2)}</trkseg></trk></gpx>`;
+    const bytes = (text: string, signs: string) => new Blob([Uint8Array.from([...text], (letter) => (letter.charCodeAt(0) < 128 ? letter.charCodeAt(0) : signs.indexOf(letter) + 0xc0))]);
+    const latin = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ";
+    const cyrillic = "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя";
+    expect(only(await readFile(bytes(tour('<?xml version="1.0" encoding="ISO-8859-1"?>'), latin))).name).toBe("Grüne Hütte");
+    expect(only(await readFile(bytes(tour("<?xml version='1.0' encoding='windows-1251'?>", "Зимовье"), cyrillic))).name).toBe("Зимовье");
+    // Some programs claim one thing and write another, or name an alphabet that nobody knows.
+    for (const said of ["utf-16", "UTF8", "x-unheard-of"]) expect(only(await open(tour(`<?xml version="1.0" encoding="${said}"?>`))).name).toBe("Grüne Hütte");
+  });
+
   it("keeps the names of the points of a file apart from the name of the track", async () => {
     const file = await open(gpx(`<metadata><name>Whole file</name></metadata><trk><name>Track</name><trkseg>${point(1, 1, "<name>A point</name>")}${point(1, 2)}</trkseg></trk>`));
     expect(only(file).name).toBe("Track");
@@ -112,10 +155,14 @@ describe("other formats", () => {
     const text = gpx(`<trk><trkseg>${point(1, 1)}${point(1, 2)}</trkseg></trk>`);
     const packed = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
     expect(only(await readFile(packed)).lat).toHaveLength(2);
-    const wide = new Uint8Array(2 + text.length * 2);
-    wide.set([0xff, 0xfe]);
-    for (let at = 0; at < text.length; at += 1) wide[2 + at * 2] = text.charCodeAt(at);
-    expect(only(await readFile(new Blob([wide]))).lat).toHaveLength(2);
+    // With the small half of each letter first or last, and with or without the mark that says so.
+    for (const small of [0, 1]) {
+      const wide = new Uint8Array(2 + text.length * 2);
+      wide.set(small ? [0xfe, 0xff] : [0xff, 0xfe]);
+      for (let at = 0; at < text.length; at += 1) wide[2 + at * 2 + small] = text.charCodeAt(at);
+      expect(only(await readFile(new Blob([wide]))).lat).toHaveLength(2);
+      expect(only(await readFile(new Blob([wide.subarray(2)]))).lat).toHaveLength(2);
+    }
     await expect(readFile(new Blob([Uint8Array.from([0x1f, 0x8b, 1, 2, 3])]))).rejects.toThrow("damaged");
   });
 
@@ -275,6 +322,17 @@ describe("GeoJSON", () => {
     }
     expect(() => readGeoJson("{nonsense")).toThrow("Invalid GeoJSON");
     expect(() => readGeoJson('{"type":"LineString","coordinates":[[0,0,1e308],[1,1,2]]}')).toThrow("invalid coordinates");
+  });
+
+  it("reads times and pulse from both places in which programs write them", () => {
+    const coordinates = [[8, 47], [8.01, 47], [8.02, 47]];
+    const times = ["2026-05-01T08:00:00Z", "2026-05-01T08:05:00Z", "2026-05-01T08:10:00Z"];
+    for (const properties of [{ coordTimes: times, heartRates: [120, null, 130] }, { coordinateProperties: { times, heart: [120, null, 130] } }, { coordinateProperties: { times: [times], heartRates: [[120, null, 130]] } }]) {
+      const track = only(readGeoJson(JSON.stringify({ type: "Feature", properties, geometry: { type: "MultiLineString", coordinates: [coordinates] } })));
+      expect((track.time?.[2] ?? 0) - (track.time?.[0] ?? 0)).toBe(600);
+      expect([track.heart?.[0], track.heart?.[2]]).toEqual([120, 130]);
+      expect(measure(track).heart?.[1]).toBeCloseTo(125, 0);
+    }
   });
 
   it("does not follow endless nesting", () => {

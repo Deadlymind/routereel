@@ -32,6 +32,10 @@ export function moves({ lat, lon, pieces }: Pick<Track, "lat" | "lon" | "pieces"
 /** A strap that has lost the skin writes a nought. Nobody walks on with that. */
 const beating = (heart: number): number => (heart > 0 ? heart : Number.NaN);
 
+/** Nought, nought: the place devices write down before they know where they are. It lies in the open sea, far from any path. */
+const nowhere: Spot = { lat: 0, lon: 0 };
+const seaAround = 300_000;
+
 /** Collects points while a file is being read. */
 export class TrackBuilder {
   name: string;
@@ -40,8 +44,11 @@ export class TrackBuilder {
   private readonly ele: number[] = [];
   private readonly time: number[] = [];
   private readonly heart: number[] = [];
-  private readonly pieces: number[] = [];
+  private pieces: number[] = [];
   private fresh = true;
+  /** Points that are no place on Earth, and whether the last one was. */
+  private damaged = 0;
+  private skipped = false;
 
   constructor(name = "") {
     this.name = name;
@@ -56,8 +63,13 @@ export class TrackBuilder {
     this.fresh = true;
   }
 
+  /** One damaged point among many is left out. It costs nobody the whole recording. */
   add(lat: number, lon: number, ele = Number.NaN, time = Number.NaN, heart = Number.NaN): void {
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || Math.abs(ele) > 1_000_000) throw new ToolError("This track contains invalid coordinates.");
+    this.skipped = !(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || Math.abs(ele) > 1_000_000;
+    if (this.skipped) {
+      this.damaged += 1;
+      return;
+    }
     if (this.fresh) this.pieces.push(this.lat.length);
     this.fresh = false;
     this.lat.push(lat);
@@ -69,8 +81,31 @@ export class TrackBuilder {
 
   /** Fills in what a format says after the position of a point. */
   amend(field: "ele" | "time" | "heart", value: number): void {
-    if (field === "ele" && Math.abs(value) > 1_000_000) throw new ToolError("This track contains invalid coordinates.");
-    if (this.lat.length) this[field][this.lat.length - 1] = field === "heart" ? beating(value) : value;
+    if (this.skipped || !this.lat.length) return;
+    this[field][this.lat.length - 1] = field === "heart" ? beating(value) : field === "ele" && Math.abs(value) > 1_000_000 ? Number.NaN : value;
+  }
+
+  /** Takes out the points at which the device had not found itself yet. */
+  private found(): void {
+    const { lat, lon, ele, time, heart } = this;
+    const lost = (at: number) => lat[at] === 0 && lon[at] === 0;
+    if (!lat.some((_, at) => lost(at)) || lat.some((_, at) => !lost(at) && distance(nowhere, { lat: lat[at], lon: lon[at] }) < seaAround)) return;
+    const starts = new Set(this.pieces);
+    const pieces: number[] = [];
+    let fresh = false;
+    let to = 0;
+    for (let at = 0; at < lat.length; at += 1) {
+      fresh ||= starts.has(at);
+      if (lost(at)) continue;
+      if (fresh) pieces.push(to);
+      fresh = false;
+      for (const values of [lat, lon, ele, time, heart]) values[to] = values[at];
+      to += 1;
+    }
+    // Nothing but noughts: then it is not for this to decide.
+    if (!to) return;
+    for (const values of [lat, lon, ele, time, heart]) values.length = to;
+    this.pieces = pieces;
   }
 
   /** Whether somebody simply went on here: a lap, or a red light, is a mark on one way and not the beginning of another. */
@@ -82,6 +117,8 @@ export class TrackBuilder {
 
   /** Null when there is no line in it. */
   build(): Track | null {
+    if (this.damaged && this.damaged >= this.lat.length) throw new ToolError("This track contains invalid coordinates.");
+    this.found();
     // A piece of one point draws nothing, and neither does one in which nobody moved.
     const long: [from: number, to: number][] = [];
     const starts = this.pieces.filter((from) => from === 0 || !this.goesOn(from));

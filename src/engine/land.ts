@@ -397,16 +397,18 @@ export function estimate(known: readonly Known[], seed: number, size = 172): Gri
   const reach = Math.max(east - west, south - north, 200);
   const extent = reach * 3.4;
   const cell = extent / (size - 1);
-  const x = (west + east) / 2 - extent / 2;
-  const y = (north + south) / 2 - extent / 2;
 
   // How high the hills around may be: a route with much climbing lies in high land, and no slope gets absurd.
   const climb = high - low;
   const tall = Math.min(climb * 0.62 + 3, reach * 0.16);
   const shape = rough(seed, 4, 0.42);
   const wide = reach * 0.6;
-  const noise = (px: number, py: number) => shape(px / wide, py / wide) * tall;
+  // Counted from the middle of what is shown. The middle of the map is that of the whole track, and the hills would tell where the hidden ends lie.
+  const [middleX, middleY] = [(west + east) / 2, (north + south) / 2];
+  const noise = (px: number, py: number) => shape((px - middleX) / wide, (py - middleY) / wide) * tall;
 
+  const x = middleX - extent / 2;
+  const y = middleY - extent / 2;
   // The difference between the recorded heights and the noise, collected on the grid.
   const gap = new Float32Array(size * size);
   const weight = new Float32Array(size * size);
