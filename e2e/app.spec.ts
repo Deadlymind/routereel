@@ -382,7 +382,16 @@ test.describe("the editor", () => {
     for (const end of [walk[0], walk[walk.length - 1]]) expect(Math.min(...kept.map((spot) => metresBetween(spot, end)))).toBeGreaterThan(195);
     expect(Math.max(...kept.map((spot) => Math.min(metresBetween(spot, walk[0]), metresBetween(spot, walk[walk.length - 1]))))).toBeGreaterThan(2000);
     // A larger circle, then none at all: said clearly, and only until the next file.
-    await page.getByRole("spinbutton", { name: "Hidden within" }).fill("900");
+    const within = page.getByRole("spinbutton", { name: "Hidden within" });
+    await within.fill("900");
+    await expect(page.getByRole("button", { name: "900 m around start and finish hidden" })).toBeVisible();
+    // Undo reaches the number that was just typed, and leaving the field does not bring it back.
+    await within.press("ControlOrMeta+z");
+    await expect(within).toHaveValue("200");
+    await within.press("Tab");
+    await expect(within).toHaveValue("200");
+    await expect(page.getByRole("button", { name: "200 m around start and finish hidden" })).toBeVisible();
+    await within.fill("900");
     await expect(page.getByRole("button", { name: "900 m around start and finish hidden" })).toBeVisible();
     await page.getByRole("checkbox", { name: "Hide where the route begins and ends" }).uncheck();
     await expect(page.getByText("Everybody who sees the video can see where this route begins and ends.")).toBeVisible();
@@ -393,7 +402,7 @@ test.describe("the editor", () => {
     await expect(page.getByText("again.gpx is open.")).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Hide where the route begins and ends" })).toBeChecked();
     // Circles that swallow the whole route leave nothing to show, and say so.
-    await page.getByRole("spinbutton", { name: "Hidden within" }).fill("2000");
+    await within.fill("2000");
     const short = hill().slice(0, 40);
     await open(page, gpx(short, "Short", "short.gpx"));
     await expect(page.getByRole("heading", { name: "Nothing left to show" })).toBeVisible();
@@ -626,7 +635,10 @@ test.describe("the editor", () => {
     expect(Date.now() - begin).toBeLessThan(9000);
     await rested(page);
     await expect(page.locator(".bar-name strong")).toHaveText("over-the-hill");
-    await expect(page.getByText("This browser keeps nothing. Save before you leave.")).toBeVisible();
+    const warning = "This browser keeps nothing. Save before you leave.";
+    await expect(page.locator(".bar-name small")).toHaveText(warning);
+    // The bar may be too narrow for all of it. The message is not, and it stays.
+    await expect(page.locator(".k-toast", { hasText: warning })).toBeVisible();
     await shoot(page, "app-silent-storage");
     await tab(page, "Text").click();
     await page.getByRole("textbox", { name: "Title" }).fill("Kept by nobody");

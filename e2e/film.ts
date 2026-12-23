@@ -159,31 +159,36 @@ export async function lay(page: Page, file: Buffer): Promise<string> {
   );
 }
 
-/** From now on, notes every picture that an encoder in this page is given, as a number that changes with every pixel. */
+/** From now on, notes everything that an encoder in this page is told and given. Of a picture it keeps a number that changes with every pixel. */
 export const noteFrames = (page: Page): Promise<void> =>
   page.evaluate(() => {
-    const given: Promise<number>[] = [];
+    const given: Promise<string>[] = [];
     Object.assign(window, { given });
-    const { encode } = VideoEncoder.prototype;
+    const { configure, encode } = VideoEncoder.prototype;
+    VideoEncoder.prototype.configure = function (this: VideoEncoder, config: VideoEncoderConfig) {
+      given.push(Promise.resolve(JSON.stringify(config)));
+      configure.call(this, config);
+    };
     VideoEncoder.prototype.encode = function (this: VideoEncoder, frame: VideoFrame, options?: VideoEncoderEncodeOptions) {
       const twin = frame.clone();
+      const told = `${frame.timestamp} ${frame.duration} ${frame.codedWidth} × ${frame.codedHeight} ${JSON.stringify(options)}`;
       const look = async () => {
         const bytes = new Uint8Array(twin.allocationSize());
         await twin.copyTo(bytes);
         twin.close();
         let sum = 0;
         for (const four of new Uint32Array(bytes.buffer, 0, bytes.length >> 2)) sum = (Math.imul(sum, 31) + four) | 0;
-        return sum;
+        return `${told} ${sum}`;
       };
       given.push(look());
       encode.call(this, frame, options);
     };
   });
-export const framesGiven = (page: Page): Promise<number[]> => page.evaluate(() => Promise.all((window as unknown as { given: Promise<number>[] }).given));
+export const framesGiven = (page: Page): Promise<string[]> => page.evaluate(() => Promise.all((window as unknown as { given: Promise<string>[] }).given));
 
 /**
  * Has the browser draw every picture of a saved film: how many come out, how large they are, and how many show something
- * else than the one before. "keep" leaves small copies of them in the page, and "compare" says how far they are from those.
+ * else than the one before. "keep" leaves small copies of them in the page, and "compare" says how far their colours are from those.
  */
 export async function drawAll(page: Page, file: Buffer, { codec, setup, width, height, pictures }: Film, role: "look" | "keep" | "compare" = "look") {
   const address = await lay(page, file);
@@ -215,8 +220,9 @@ export async function drawAll(page: Page, file: Buffer, { codec, setup, width, h
           if (role !== "compare") return;
           const twin = kept[drawn - 1];
           for (let at = 0; at < data.length; at += 1) {
+            if (at % 4 === 3) continue;
             const off = twin ? Math.abs(data[at] - twin[at]) : 255;
-            apart += off / data.length / pictures.length;
+            apart += off / (data.length * 0.75) / pictures.length;
             most = Math.max(most, off);
           }
         },

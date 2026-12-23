@@ -95,6 +95,15 @@ export function Editor() {
     draftVersion,
   );
 
+  /** Nothing of the work will be there tomorrow: the browser refuses to store it, or does not answer. */
+  const forgets = draft.refused || (late && !draft.ready);
+  // On a narrow screen the bar has no room for the whole sentence. So a message says it as well, as soon as there is something to lose, and stays until somebody closes it.
+  useEffect(() => {
+    if (!forgets || !touched) return;
+    toast.error(t("This browser keeps nothing. Save before you leave."), { id: "keeps-nothing", duration: Number.POSITIVE_INFINITY });
+    return () => toast.dismiss("keeps-nothing");
+  }, [forgets, touched]);
+
   const edit = useCallback<Desk["edit"]>((patch, label) => set((now) => patched(now, typeof patch === "function" ? patch(now) : patch), label), [set]);
   const paint = useCallback<Desk["paint"]>((patch, label) => set((now) => patched(now, { look: patched(now.look, patch) }), label), [set]);
 
@@ -432,7 +441,7 @@ export function Editor() {
           if (files.length) void takeFiles(files, "rival");
         }}
       />
-      <Bar project={project} edit={edit} onOpen={intake.pick} undo={history.undo} redo={history.redo} canUndo={history.canUndo} canRedo={history.canRedo} kept={draft.refused || (late && !draft.ready) ? "refused" : draft.pending ? "soon" : draft.savedAt ? "yes" : null} />
+      <Bar project={project} edit={edit} onOpen={intake.pick} undo={history.undo} redo={history.redo} canUndo={history.canUndo} canRedo={history.canRedo} kept={forgets ? "refused" : draft.pending ? "soon" : draft.savedAt ? "yes" : null} />
       <div className="work">
         <Stage
           scene={scene}

@@ -1,5 +1,5 @@
 "use client";
-import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { clamp } from "@/engine/numbers";
 import "./controls.css";
 
@@ -28,11 +28,21 @@ export function Trail({ label, value, min, max, step = 1, unit, onChange, disabl
   const [typing, setTyping] = useState<string | null>(null);
   const digits = step < 1 ? (String(step).split(".")[1]?.length ?? 1) : 0;
   const shown = Number(value.toFixed(digits));
+  // A number that changes elsewhere, by undo or by turning the map, takes the place of what was typed. Leaving the field must not put the old one back.
+  const last = useRef(shown);
+  const own = useRef(false);
+  useLayoutEffect(() => {
+    if (last.current !== shown && !own.current) setTyping(null);
+    last.current = shown;
+    own.current = false;
+  });
   const take = (text: string) => {
     const wanted = Number(text.replace(",", "."));
     if (!text.trim() || !Number.isFinite(wanted)) return;
     const next = clamp(Number((Math.round(wanted / step) * step).toFixed(digits)), min, max);
-    if (next !== shown) onChange(next);
+    if (next === shown) return;
+    own.current = true;
+    onChange(next);
   };
   /** Somebody who only passes through the field has not changed anything. */
   const finish = () => {

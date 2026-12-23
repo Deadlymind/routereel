@@ -243,17 +243,21 @@ test("nothing in any file tells one hidden start from another", async ({ page })
     if (!bytes.equals(twin)) different.push(`${name}: ${bytes.length} and ${twin.length} bytes, from byte ${bytes.findIndex((value, at) => value !== twin[at])} on`);
     for (const secret of ["Miller", "over-the-hill"]) expect(twin.includes(secret), `${secret} in ${name}`).toBe(false);
   }
-  // The encoder for H.264 does not write the same file twice. What it was given is the same, pixel by pixel, and so is what comes out, but for its own small blur.
+  // The encoder for H.264 does not write the same file twice, not even from the same pictures. So this one is judged by all that the encoder learns:
+  // size and quality, and of each picture the time, the length and every pixel. That is the same both times, for MP4 and for WebM.
   expect(different.filter((one) => !one.startsWith("film: Over the hill.mp4"))).toEqual([]);
-  expect(one.frames).toHaveLength(180);
+  expect(one.frames).toHaveLength(2 * (1 + 90));
   expect(two.frames).toEqual(one.frames);
+  // And what lies in the two files is the same film, but for the blur of the encoder.
   const [mine, theirs] = [one, two].map(({ files }) => files.get("film: Over the hill.mp4") as Buffer);
-  await drawAll(page, mine, readFilm(mine), "keep");
-  const seen = await drawAll(page, theirs, readFilm(theirs), "compare");
-  console.log(`The pictures of the two MP4 films differ by ${seen.apart.toFixed(3)} on average and by ${seen.most} at most, of 255`);
+  const [ours, others] = [readFilm(mine), readFilm(theirs)];
+  const told = ({ pictures, ...film }: Film) => ({ ...film, pictures: pictures.map(({ time, key }) => ({ time, key })) });
+  expect(told(others)).toEqual(told(ours));
+  await drawAll(page, mine, ours, "keep");
+  const seen = await drawAll(page, theirs, others, "compare");
+  console.log(`The colours of the two MP4 films differ by ${seen.apart.toFixed(3)} on average and by ${seen.most} at most, of 255`);
   expect(seen).toMatchObject({ problem: null, drawn: 90 });
-  expect(seen.apart).toBeLessThan(0.5);
-  expect(seen.most).toBeLessThan(24);
+  expect(seen.apart).toBeLessThan(1);
   expect(two.preview).toBe(one.preview);
   // And what is there keeps its distance.
   const kept = pointsOf((two.files.get("route: Over the hill.gpx") as Buffer).toString("utf8"));

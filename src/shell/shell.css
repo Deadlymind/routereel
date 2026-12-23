@@ -58,6 +58,11 @@
   line-height: 1.15;
   text-decoration: none;
 }
+/* A name may take two lines when the window is narrow. Its words stay whole, in Russian and Ukrainian too. */
+html[lang] .site-head nav.site-nav a:not([aria-label]) {
+  overflow-wrap: break-word;
+  hyphens: manual;
+}
 .site-nav a:hover {
   text-decoration: underline;
   text-decoration-thickness: 2px;
