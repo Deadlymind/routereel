@@ -239,6 +239,18 @@ test.describe("the editor", () => {
     await page.keyboard.press("ControlOrMeta+y");
     await page.getByRole("button", { name: "Redo", exact: true }).click();
     await expect(title).toHaveValue("Twice round the lake");
+    // Inside the field the keys do the same, and stop when nothing is left. The browser's own undo would double the title there.
+    await title.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(", and home");
+    await expect(title).toHaveValue("Twice round the lake, and home");
+    for (let press = 0; press < 8; press += 1) await page.keyboard.press("ControlOrMeta+z");
+    await expect(title).toHaveValue("The ridge loop");
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+    expect(await picture(page)).toBe(first);
+    for (let press = 0; press < 8; press += 1) await page.keyboard.press("ControlOrMeta+y");
+    await expect(title).toHaveValue("Twice round the lake, and home");
+    await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeDisabled();
     expect(problems).toEqual([]);
   });
 

@@ -386,6 +386,9 @@ export function Editor() {
     { id: "photos", title: t("Add photos"), group: "File", run: () => photoField.current?.click(), when: Boolean(route) },
     { id: "undo", title: t("Undo"), group: "Edit", keys: "mod+z", run: history.undo, when: history.canUndo },
     { id: "redo", title: t("Redo"), group: "Edit", keys: ["mod+shift+z", "mod+y"], run: history.redo, when: history.canRedo },
+    // With nothing left to take back, the keys end here. In a field the browser would go on with an undo of its own, which puts old letters beside the new ones.
+    { id: "undo-end", title: t("Undo"), group: "Edit", keys: "mod+z", run: () => undefined, when: !history.canUndo, onlyKeys: true },
+    { id: "redo-end", title: t("Redo"), group: "Edit", keys: ["mod+shift+z", "mod+y"], run: () => undefined, when: !history.canRedo, onlyKeys: true },
     { id: "remove", title: t("Remove the photo"), group: "Edit", keys: ["delete", "backspace"], run: () => picked && removePhoto(picked), when: picked !== null, onlyKeys: true },
     { id: "play", title: player.playing ? t("Pause") : t("Play"), group: "Video", keys: "space", run: play, when: film && Boolean(route) },
     { id: "back", title: t("One step back"), group: "Video", keys: "arrowleft", run: () => step(-0.01), when: film && Boolean(route), onlyKeys: true },
