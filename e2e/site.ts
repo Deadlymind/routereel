@@ -209,6 +209,60 @@ export async function torn(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * Lines of a large headline that run into each other: the tail of a g and the dots of an ü in the line below it.
+ * English has few letters that reach so far, so a tight headline looks right there.
+ */
+export async function clashes(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const pen = document.createElement("canvas").getContext("2d");
+    const found: string[] = [];
+    if (!pen) return found;
+    const signs = new Intl.Segmenter(document.documentElement.lang, { granularity: "grapheme" });
+    for (const head of document.querySelectorAll<HTMLElement>("h1, h2, h3")) {
+      if (Number.parseFloat(getComputedStyle(head).fontSize) < 24 || head.closest("[data-user-content], [translate=no]:not(html), svg")) continue;
+      if (!head.checkVisibility({ opacityProperty: true, visibilityProperty: true } as CheckVisibilityOptions)) continue;
+      // One that leans or is enlarged cannot be measured this way.
+      const frame = head.getBoundingClientRect();
+      if (Math.abs(frame.width / head.offsetWidth - 1) > 0.02 || Math.abs(frame.height / head.offsetHeight - 1) > 0.02) continue;
+      const all: { sign: string; left: number; right: number; line: number; up: number; down: number; size: number }[] = [];
+      const walk = document.createTreeWalker(head, NodeFilter.SHOW_TEXT);
+      for (let text = walk.nextNode() as Text | null; text; text = walk.nextNode() as Text | null) {
+        const holder = text.parentElement ?? head;
+        // Such as a copy that only keeps the place.
+        if (!holder.checkVisibility({ opacityProperty: true, visibilityProperty: true } as CheckVisibilityOptions)) continue;
+        const look = getComputedStyle(holder);
+        const size = Number.parseFloat(look.fontSize);
+        pen.font = `${look.fontStyle} ${look.fontWeight} ${look.fontSize} ${look.fontFamily}`;
+        for (const { segment, index } of signs.segment(text.data)) {
+          if (!segment.trim()) continue;
+          const range = document.createRange();
+          range.setStart(text, index);
+          range.setEnd(text, index + segment.length);
+          const box = range.getBoundingClientRect();
+          if (!box.width) continue;
+          const drawn = pen.measureText(look.textTransform === "uppercase" ? segment.toLocaleUpperCase(document.documentElement.lang) : segment);
+          const line = box.top + (box.height - drawn.fontBoundingBoxAscent - drawn.fontBoundingBoxDescent) / 2 + drawn.fontBoundingBoxAscent;
+          all.push({ sign: segment, left: box.left, right: box.right, line, up: drawn.actualBoundingBoxAscent, down: drawn.actualBoundingBoxDescent, size });
+        }
+      }
+      let worst = { by: 0, pair: "" };
+      for (const over of all) {
+        if (over.down < 0.03 * over.size) continue;
+        for (const under of all) {
+          const step = under.line - over.line;
+          if (step < 0.4 * over.size || step > 1.7 * over.size || Math.min(over.right, under.right) - Math.max(over.left, under.left) < 0.08 * over.size) continue;
+          const by = (over.down + under.up - step) / over.size;
+          if (by > worst.by) worst = { by, pair: `${over.sign} and ${under.sign}` };
+        }
+      }
+      // What lies over each other by more than that is meant to.
+      if (worst.by > 0.01 && worst.by < 0.35) found.push(`the lines of “${(head.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)}” touch (${worst.pair}, ${Math.round(worst.by * 100)} % of the size)`);
+    }
+    return found;
+  });
+}
+
 /** Writes a finding list next to the test results. */
 export function report(name: string, data: unknown): void {
   mkdirSync(reports, { recursive: true });

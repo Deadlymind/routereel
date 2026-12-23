@@ -8,6 +8,10 @@ import { settle } from "./site";
 const card = "e2e/social-card.html";
 const copy = "public/social/copy.json";
 
+/** A Chinese line may end after any sign, also in the middle of a word. A sign without a width keeps the words of a picture whole. */
+const joined = (text: string): string =>
+  [...new Intl.Segmenter("zh", { granularity: "word" }).segment(text)].map(({ segment }) => (/^\p{Script=Han}{2,4}$/u.test(segment) ? [...segment].join("\u2060") : segment)).join("");
+
 /** Letters that no font of their element has: they are drawn as an empty box, all of them the same one. */
 function boxes(): string[] {
   const canvas = document.createElement("canvas");
@@ -65,7 +69,7 @@ test("pictures of the social cards", async ({ page }) => {
   for (const [lang, text] of Object.entries(words)) {
     await page.goto(`/?lang=${lang}`);
     await page.waitForFunction((wanted) => document.documentElement.lang === wanted, lang);
-    const filled = markup.replaceAll("{{text}}", text.replaceAll("&", "&amp;").replaceAll("<", "&lt;")).replaceAll("{{name}}", name);
+    const filled = markup.replaceAll("{{text}}", (lang === "zh" ? joined(text) : text).replaceAll("&", "&amp;").replaceAll("<", "&lt;")).replaceAll("{{name}}", name);
     await page.evaluate((html) => {
       // Set aside the page itself; its style sheets, fonts and variables stay.
       const frame = document.createElement("div");

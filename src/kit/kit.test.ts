@@ -7,13 +7,14 @@ import { everyKey } from "./commands";
 import { callWords, languageOf, spoken } from "./early";
 import { readLetter, readTicket } from "./handoff";
 import { amend, back, begin, change, forward } from "./history";
+import { said } from "./i18n";
 import { accepts } from "./intake";
 import { Keeper, type News, type Shelf } from "./keep";
 import { matches, printed, type Stroke } from "./keys";
 import { Notes } from "./notes";
 import { fileName, readableSize } from "./save";
 import { find } from "./search";
-import { sizeFor } from "./whole";
+import { overlap, type Sign, sizeFor } from "./whole";
 
 const stroke = (key: string, held: Partial<Stroke> = {}): Stroke => ({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...held });
 
@@ -633,6 +634,17 @@ describe("a headline as large as its longest word allows", () => {
       expect((width * (next + 0.11)) / size).toBeGreaterThan(room);
     }
   });
+  it("knows when the tail of one line stands on the dots of the next", () => {
+    // Letters of 100 px in lines 90 px apart: a g reaches 22 px down, an ü 76 px up, an x 52 px.
+    const sign = (left: number, line: number, up: number, down: number): Sign => ({ left, right: left + 50, line, up, down, size: 100 });
+    expect(overlap([sign(0, 100, 52, 22), sign(0, 190, 76, 1)])).toBeCloseTo(0.08);
+    expect(overlap([sign(0, 100, 52, 22), sign(0, 190, 52, 1)])).toBeCloseTo(-0.16);
+    // Side by side, two lines apart, or without a tail there is nothing to touch.
+    expect(overlap([sign(0, 100, 52, 22), sign(60, 190, 76, 1)])).toBe(-1);
+    expect(overlap([sign(0, 100, 52, 22), sign(0, 280, 76, 1)])).toBe(-1);
+    expect(overlap([sign(0, 100, 52, 1), sign(0, 190, 95, 1)])).toBe(-1);
+    expect(overlap([])).toBe(-1);
+  });
   it("stays readable: beyond that a word has to break after all", () => {
     expect(sizeFor(24, 100, 1000)).toBe(13.2);
     expect(sizeFor(30, 100, 1000, 40)).toBe(20);
@@ -670,6 +682,15 @@ describe("a translation that looks like an English text of the app", () => {
     expect(t("Rate")).toBe("Zins");
     expect(t("Off")).toBe("Aus");
     expect(isTranslated("Zins") || isTranslated("Aus")).toBe(false);
+  });
+
+  it("is shown as it is in a message, which may also come in English", () => {
+    setDictionary("de", { Payment: "Rate", Rate: "Zins", Saved: "Gespeichert" });
+    expect(said("Saved")).toBe("Gespeichert");
+    expect(said("Payment")).toBe("Rate");
+    expect(said(t("Payment"))).toBe("Rate");
+    expect(said(said(t("Payment")))).toBe("Rate");
+    expect(said("Anything else")).toBe("Anything else");
   });
 
   it("is forgotten with the language", () => {

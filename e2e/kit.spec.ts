@@ -64,6 +64,21 @@ test("shows its keyboard shortcuts", async ({ page }) => {
   expect(await serious(new AxeBuilder({ page }).include(".k-sheet-keys"))).toEqual([]);
 });
 
+test("Escape closes the menu that is open", async ({ page }) => {
+  await page.goto(app.at);
+  await settle(page);
+  // What is chosen in the app stays chosen, and its command for Escape must leave the key to the menu. Any menu will do.
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.evaluate(() => {
+    const menu = Object.assign(document.createElement("div"), { popover: "auto", id: "open-menu", textContent: "Menu" });
+    document.body.append(menu);
+    menu.showPopover();
+  });
+  await expect(page.locator("#open-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#open-menu")).toBeHidden();
+});
+
 for (const kind of Object.keys(app.takes ?? {}) as Kind[]) {
   test(`takes a file of the kind "${kind}" from another app`, async ({ page, context, baseURL }) => {
     const sender = id === "seedmill" ? "cleansheet" : "seedmill";
