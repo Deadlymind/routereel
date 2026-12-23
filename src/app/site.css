@@ -319,6 +319,13 @@
   line-height: 1.38;
   letter-spacing: normal;
 }
+/* The names of the pages are long in these languages. The help button gives them the room of its words a little earlier. */
+@media (max-width: 1320px) {
+  :lang(ru) .site-guide span,
+  :lang(uk) .site-guide span {
+    display: none;
+  }
+}
 @media (max-width: 1100px) {
   .site-top .row {
     gap: 6px;
