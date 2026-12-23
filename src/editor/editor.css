@@ -1030,3 +1030,9 @@ body:has(.editor) .k-toast {
     clip-path: inset(50%);
   }
 }
+
+/* A long word for "Remove" goes to a line of its own instead of leaving the row. */
+html:not([lang="en"]) .shot-words .part-row {
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
