@@ -2,7 +2,7 @@
 const plain = (text: string) =>
   text
     .normalize("NFD")
-    .replace(/\p{M}/gu, "")
+    .replace(/[\p{M}\u00ad]/gu, "")
     .toLowerCase();
 
 function score(text: string, word: string): number {

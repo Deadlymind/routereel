@@ -12,9 +12,11 @@ export function useSeen(target: RefObject<Element | null>, once = false, margin 
     const element = target.current;
     if (!element) return;
     const watcher = new IntersectionObserver(
-      ([entry]) => {
-        setSeen(entry.isIntersecting);
-        if (entry.isIntersecting && once) watcher.disconnect();
+      (entries) => {
+        // While a page starts, several reports can arrive at once. The last one is true now; for `once` any of them counts.
+        const now = once ? entries.some((entry) => entry.isIntersecting) : entries[entries.length - 1].isIntersecting;
+        setSeen(now);
+        if (now && once) watcher.disconnect();
       },
       { rootMargin: margin },
     );

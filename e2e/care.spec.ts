@@ -395,6 +395,25 @@ test("offers its pages on a phone too", async ({ page }) => {
     const opened = link.click({ timeout: 5000 }).then(() => page.waitForURL((address) => address.pathname === first, { timeout: 8000 }));
     await opened.catch(() => found.push(`${first} did not open from the menu`));
   }
+  // On its side a phone is so low that a long menu does not fit. Then it has to scroll: its last row is the button to the other design.
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.goto("/");
+  await settle(page, 300);
+  if (await menu.isVisible()) {
+    await menu.click();
+    await page.waitForTimeout(400);
+    const lost = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(":popover-open a, dialog[open] a, [role=menu] a")]
+        .filter((one) => one.checkVisibility({ opacityProperty: true, visibilityProperty: true } as CheckVisibilityOptions) && one.getBoundingClientRect().height > 4)
+        .filter((one) => {
+          one.scrollIntoView({ block: "nearest", behavior: "instant" });
+          const { top, bottom } = one.getBoundingClientRect();
+          return top < -2 || bottom > innerHeight + 2;
+        })
+        .map((one) => (one.getAttribute("aria-label") || one.textContent || "").trim().slice(0, 40)),
+    );
+    for (const name of lost) found.push(`“${name}” is out of reach in the menu of a phone on its side`);
+  }
   report("care-pages", found);
 });
 
