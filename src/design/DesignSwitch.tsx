@@ -1,7 +1,7 @@
 "use client";
 // The button that changes between the two designs of this app: see arrive.tsx for how that works.
 import { SwatchBook } from "lucide-react";
-import type { MouseEvent } from "react";
+import { type MouseEvent, useEffect, useRef } from "react";
 import { useLocale } from "../use-locale";
 import { type Design, showChange } from "./arrive";
 import "./design.css";
@@ -106,6 +106,32 @@ function change(event: MouseEvent<HTMLAnchorElement>, to: Design): void {
   else go();
 }
 
+/** Lets a menu scroll in a window that is too low for it, such as that of a phone on its side. The last row is the button here. */
+function keepInWindow(menu: HTMLElement): () => void {
+  let isOpen = false;
+  let isHeld = false;
+  const hold = (high: string) => {
+    isHeld = !!high;
+    menu.style.maxHeight = high;
+    menu.style.overflowY = high && "auto";
+  };
+  const fit = () => {
+    if (isHeld) hold("");
+    const { top, bottom } = menu.getBoundingClientRect();
+    if (isOpen && bottom > innerHeight - 2) hold(`${Math.max(120, innerHeight - Math.max(0, top) - 8)}px`);
+  };
+  const toggled = (event: Event) => {
+    isOpen = (event as ToggleEvent).newState === "open";
+    fit();
+  };
+  menu.addEventListener("toggle", toggled);
+  window.addEventListener("resize", fit);
+  return () => {
+    menu.removeEventListener("toggle", toggled);
+    window.removeEventListener("resize", fit);
+  };
+}
+
 /**
  * `here` is the design this button is part of. `row` is for a list of pages, such as the menu on a phone.
  * It is a link, so that it also works in the moment before the page is awake.
@@ -113,8 +139,13 @@ function change(event: MouseEvent<HTMLAnchorElement>, to: Design): void {
 export function DesignSwitch({ here, row = false, className = "" }: { here: Design; row?: boolean; className?: string }) {
   const to = here === "new" ? "classic" : "new";
   const name = names[to][useLocale()] ?? names[to].en;
+  const link = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const menu = link.current?.closest<HTMLElement>("[popover]");
+    return menu ? keepInWindow(menu) : undefined;
+  }, []);
   return (
-    <a href={`?look=${addressIn(to)}`} rel="nofollow" translate="no" data-design={to} data-user-content="" className={`${row ? "ld-design-row" : "ld-lang ld-design"} ${className}`} aria-label={name} title={row ? undefined : name} onClick={(event) => change(event, to)}>
+    <a ref={link} href={`?look=${addressIn(to)}`} rel="nofollow" translate="no" data-design={to} data-user-content="" className={`${row ? "ld-design-row" : "ld-lang ld-design"} ${className}`} aria-label={name} title={row ? undefined : name} onClick={(event) => change(event, to)}>
       <SwatchBook aria-hidden="true" size={row ? 22 : 17} />
       <span>{name}</span>
     </a>
